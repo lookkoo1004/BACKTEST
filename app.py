@@ -1,20 +1,16 @@
 from datetime import date, timedelta
-<<<<<<< HEAD
 import json
 import os
 import re
 from typing import Any
-=======
 import inspect
 import json
 from pathlib import Path
 import FinanceDataReader as fdr
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-<<<<<<< HEAD
 try:
     import yfinance as yf
 except Exception:
@@ -100,7 +96,6 @@ st.markdown(
     }
 
     header[data-testid="stHeader"] {
-        background: transparent !important;
         height: 0px !important;
         min-height: 0px !important;
     }
@@ -117,7 +112,6 @@ st.markdown(
         right: 0;
         height: 60px;
         z-index: 1000;
-        background: rgba(11, 14, 20, 0.95);
         backdrop-filter: blur(14px);
         border-bottom: 1px solid var(--lk-border-subtle);
         display: flex;
@@ -146,7 +140,6 @@ st.markdown(
         font-weight: 700;
         letter-spacing: 0.01em;
         color: var(--lk-accent-teal);
-        background: var(--lk-accent-teal-soft);
         border: 1px solid var(--lk-accent-teal-border);
         vertical-align: middle;
     }
@@ -158,7 +151,6 @@ st.markdown(
         right: 0;
         height: 50px;
         z-index: 1001;
-        background: rgba(15, 20, 31, 0.97);
         backdrop-filter: blur(14px);
         border-bottom: 1px solid var(--lk-border-strong);
         display: flex;
@@ -323,7 +315,6 @@ st.markdown(
     }
 
     .lk-kpi-cell {
-        background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-border-subtle);
         border-radius: 12px;
         padding: 14px 16px;
@@ -347,7 +338,6 @@ st.markdown(
 
     .lk-pill-buy {
         display: inline-block;
-        background: var(--lk-accent-teal-soft);
         color: var(--lk-accent-teal);
         border: 1px solid var(--lk-accent-teal-border);
         border-radius: 7px;
@@ -360,7 +350,6 @@ st.markdown(
 
     .lk-pill-sell {
         display: inline-block;
-        background: var(--lk-accent-amber-soft);
         color: var(--lk-accent-amber-bright);
         border: 1px solid var(--lk-accent-amber-border);
         border-radius: 7px;
@@ -387,7 +376,6 @@ st.markdown(
     }
 
     .lk-diag-note {
-        background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-border-subtle);
         border-left: 4px solid var(--lk-accent-amber);
         border-radius: 10px;
@@ -399,7 +387,6 @@ st.markdown(
     }
 
     .lk-full-strat-name {
-        background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-border-strong);
         border-radius: 10px;
         padding: 9px 12px;
@@ -412,7 +399,6 @@ st.markdown(
     }
 
     .lk-detail-banner {
-        background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-accent-amber-border);
         border-radius: 12px;
         padding: 12px 16px;
@@ -425,7 +411,6 @@ st.markdown(
     .lk-pos { color: var(--lk-accent-teal) !important; }
     .lk-neg { color: var(--lk-accent-red) !important; }
     .lk-gold { color: var(--lk-accent-amber-bright) !important; }
-=======
 st.set_page_config(page_title="LK STOCK ANALYSIS", layout="wide")
 
 STRATEGY_FILE_PATH = Path(__file__).resolve().parent / "lk_saved_strategies.json"
@@ -436,7 +421,6 @@ st.markdown(
     """
     <style>
     .lk-summary-card {
-        background: linear-gradient(155deg, #141a23 0%, #1c2430 100%);
         border: 1px solid #3b4656;
         border-radius: 12px;
         padding: 14px 16px;
@@ -461,7 +445,6 @@ st.markdown(
     }
     .lk-badge-buy {
         display: inline-block;
-        background: rgba(56, 139, 253, 0.22);
         color: #8cc2ff;
         border: 1px solid rgba(56, 139, 253, 0.5);
         border-radius: 6px;
@@ -472,7 +455,6 @@ st.markdown(
     }
     .lk-badge-sell1 {
         display: inline-block;
-        background: rgba(210, 153, 34, 0.22);
         color: #f0c452;
         border: 1px solid rgba(210, 153, 34, 0.5);
         border-radius: 6px;
@@ -483,7 +465,6 @@ st.markdown(
     }
     .lk-badge-sell2 {
         display: inline-block;
-        background: rgba(163, 113, 247, 0.22);
         color: #ddb8ff;
         border: 1px solid rgba(163, 113, 247, 0.5);
         border-radius: 6px;
@@ -499,7 +480,6 @@ st.markdown(
         margin-top: 11px;
     }
     .lk-kpi-box {
-        background: #0c1016;
         border: 1px solid #2d3748;
         border-radius: 9px;
         padding: 9px 11px;
@@ -541,7 +521,6 @@ st.markdown(
     .lk-neg { color: #f87171 !important; }
     .lk-gold { color: #facc15 !important; }
     .lk-side-panel {
-        background: #11161d;
         border: 1px solid #2a313c;
         border-radius: 12px;
         padding: 14px 14px 16px 14px;
@@ -563,7 +542,6 @@ st.markdown(
         padding-top: 2px;
     }
     .lk-ma-card {
-        background: #131922;
         border: 1px solid #2c3645;
         border-radius: 10px;
         padding: 11px 12px;
@@ -587,13 +565,11 @@ st.markdown(
     div[data-testid="stRadio"] > div {
         padding-top: 2px;
     }
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-<<<<<<< HEAD
 NAV_TABS = ["지수분석", "주도주분석", "백테스트", "자산배분"]
 qp_tab = st.query_params.get("tab", "백테스트")
 if qp_tab not in NAV_TABS:
@@ -969,7 +945,6 @@ def builtin_save_strategies(data: dict[str, Any]) -> None:
     try:
         with open(STRATEGIES_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
-=======
 # 최상단 타이틀
 st.title("LK STOCK ANALYSIS")
 
@@ -1100,12 +1075,10 @@ def load_strategies_from_disk() -> dict[str, dict]:
 def save_strategies_to_disk(strategies: dict[str, dict]) -> None:
     try:
         STRATEGY_FILE_PATH.write_text(json.dumps(strategies, ensure_ascii=False, indent=2), encoding="utf-8")
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
     except Exception:
         pass
 
 
-<<<<<<< HEAD
 def compute_kc_series(df: pd.DataFrame, ema_p: int = 20, atr_p: int = 20, mult: float = 2.5) -> tuple[pd.Series, pd.Series, pd.Series]:
     close = df["close"].astype(float)
     high = df["high"].astype(float) if "high" in df.columns else close
@@ -1635,7 +1608,6 @@ def render_validity_analysis_content(diag: dict):
         f'예상승률 {diag["best_win"]:.1f}% · 예상누적 {diag["best_cum"]:+.2f}%)<br/>{notes_html}</div>',
         unsafe_allow_html=True,
     )
-=======
 def classify_sector(stock_name: str) -> str:
     upper_name = str(stock_name or "").upper()
     for sec, keywords in SECTOR_KEYWORDS.items():
@@ -2365,7 +2337,6 @@ def run_backtest(
                 in_pos = False
 
     return pd.DataFrame(trades)
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
 
 
 def style_trades_table(df_trades: pd.DataFrame):
@@ -2374,7 +2345,6 @@ def style_trades_table(df_trades: pd.DataFrame):
         pnl = float(row.get("손익률(%)", 0.0))
         is_profit = (verdict == "익절") or (verdict != "손절" and pnl > 0)
         is_loss = (verdict == "손절") or (verdict != "익절" and pnl < 0)
-<<<<<<< HEAD
         styles = [""] * len(row)
         for idx, col_name in enumerate(list(row.index)):
             if col_name in ("판정", "손익률(%)", "최고상승률(%)"):
@@ -3044,7 +3014,6 @@ def render_buy_stage_builder(
     current_rules = st.session_state[target_key]
     if not current_rules:
         return "지표 조건으로 매수", amt_val, drop_val, "미설정", sig, exec_px_s
-=======
 
         styles = [""] * len(row)
         col_list = list(row.index)
@@ -3219,19 +3188,16 @@ def render_rule_builder(df: pd.DataFrame, prefix: str, target_key: str, default_
     if not current_rules:
         st.caption("추가된 조건이 없습니다.")
         return pd.Series(False, index=df.index), df["close"].copy(), "미설정"
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
 
     remove_idx = None
     for idx_r, item in enumerate(current_rules):
         op_prefix = "" if idx_r == 0 else f"**{item.get('op', 'AND')}** · "
-<<<<<<< HEAD
         rc1, rc2 = st.columns([3.6, 1.0])
         with rc1:
             st.caption(f"{idx_r + 1}. {op_prefix}{format_rule_item(item)}")
         with rc2:
             if st.button("삭제", key=f"{prefix}_del_{idx_r}", use_container_width=True):
                 remove_idx = idx_r
-=======
         ind_n = item.get("indicator", "")
         if ind_n == "켈트너채널":
             sub_txt = f"EMA {item.get('kc_ema', 20)}, ATR {item.get('kc_atr', 20)}, 배수 {item.get('kc_mult', 2.5):g}"
@@ -3254,12 +3220,10 @@ def render_rule_builder(df: pd.DataFrame, prefix: str, target_key: str, default_
             if st.button("삭제", key=f"{prefix}_del_{idx_r}"):
                 remove_idx = idx_r
 
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
     if remove_idx is not None:
         st.session_state[target_key].pop(remove_idx)
         st.rerun()
 
-<<<<<<< HEAD
     if st.button("초기화", key=f"{prefix}_clr_btn", use_container_width=True):
         st.session_state[target_key] = []
         st.rerun()
@@ -3989,7 +3953,6 @@ elif active_tab == "백테스트":
                         "bt_sell3_mode": st.session_state.get("bt_sell3_mode", "익절 목표"),
                         "bt_sell3_ratio": float(st.session_state.get("bt_sell3_ratio", 0.0)),
                         "bt_sell3_tp": float(st.session_state.get("bt_sell3_tp", 15.0)),
-=======
     sig, exec_px_s, expr_str = combine_rules(df, current_rules)
     st.code(expr_str, language=None)
     return sig, exec_px_s, expr_str
@@ -4451,7 +4414,6 @@ with tab_backtest:
                         "sell2_ratio_25": int(st.session_state.get("sell2_ratio_25", 50)),
                         "sell2_tp_only": float(st.session_state.get("sell2_tp_only", 10.0)),
                         "sell2_sl_only": float(st.session_state.get("sell2_sl_only", 5.0)),
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
                         "bt_use_tp": bool(st.session_state.get("bt_use_tp", True)),
                         "bt_tp_pct": float(st.session_state.get("bt_tp_pct", 5.2)),
                         "bt_use_sl": bool(st.session_state.get("bt_use_sl", True)),
@@ -4459,7 +4421,6 @@ with tab_backtest:
                         "bt_use_max_hold": bool(st.session_state.get("bt_use_max_hold", True)),
                         "bt_max_hold": int(st.session_state.get("bt_max_hold", 10)),
                     }
-<<<<<<< HEAD
                     saved_map[final_strat_name] = payload
                     st.session_state["saved_strategies"] = saved_map
                     st.session_state["bt_loaded_strat_name"] = final_strat_name
@@ -4958,7 +4919,6 @@ with tab_backtest:
                 buy3_amt=float(buy3_amt),
                 buy3_rules=st.session_state.get("bt_buy3_rules", []),
                 sell_stages_payload=sell_stages_payload,
-=======
                     st.session_state["saved_strategies"] = saved_map
                     save_strategies_to_disk(saved_map)
                     st.success(f"'{target_n}' 전략을 저장했습니다.")
@@ -5236,21 +5196,16 @@ with tab_backtest:
                 sell2_tp_pct=float(sell2_tp_pct),
                 sell2_sl_pct=float(sell2_sl_pct),
                 sell2_ratio_pct=float(sell2_ratio_pct),
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
                 tp_pct=float(tp_pct),
                 use_tp=bool(use_tp),
                 sl_pct=float(sl_pct),
                 use_sl=bool(use_sl),
-<<<<<<< HEAD
                 max_hold=int(max_hold),
-=======
                 max_hold_days=int(max_hold_days),
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
                 use_max_hold=bool(use_max_hold),
                 fee_pct=float(fee_pct),
             )
 
-<<<<<<< HEAD
             with st.expander(f"선택 종목 상세 분석 · {d_name} ({d_code}) · {d_mkt}", expanded=True):
                 with st.expander("결과 요약", expanded=True):
                     tot_tr = int(metrics_d.get("total_trades", 0))
@@ -5370,7 +5325,6 @@ else:
                     st.line_chart(pd.DataFrame({"포트폴리오": eq}, index=px.index))
                 else:
                     st.info("선택한 ETF 데이터를 불러오지 못했습니다.")
-=======
             metrics = calc_metrics(trades_df)
             total_trades = int(metrics["total_trades"])
             tp_count = int(metrics["tp_count"])
@@ -5539,4 +5493,3 @@ else:
                 )
             else:
                 st.info("현재 조건으로 발생한 거래 내역이 없습니다.")
->>>>>>> 0d76eeb6832a7d7005f30915af44260c87fac2a7
