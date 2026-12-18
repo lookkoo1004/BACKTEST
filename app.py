@@ -2249,204 +2249,277 @@ def load_backtest_payload_into_state(payload: dict) -> None:
 
 
 # ==========================================================
-# [1. 지수분석]
+# [1. 지수분석 탭 - 좌측 고정 지수현황표 + 본문 지수 흐름 차트]
 # ==========================================================
 if active_tab == "지수분석":
-    left_c, right_c = st.columns([1.35, 3.15], gap="large")
-    all_idx_labels = [s["label"] for s in INDEX_UNIVERSE]
-    idx_map = {s["label"]: s for s in INDEX_UNIVERSE}
+    st.markdown('<div class="lk-detail-banner">지수분석 · 주요 지수 현황 및 흐름</div>', unsafe_allow_html=True)
 
-    with left_c:
-        with st.expander("1. 지수 목록 및 정렬 설정", expanded=True):
-            s_dt = st.date_input("시작일", value=date(2020, 1, 1), key="idx_s_dt")
-            e_dt = st.date_input("마감일", value=date.today(), key="idx_e_dt")
-            group_filter = st.selectbox(
-                "시장/그룹 필터",
-                options=["전체", "국내증시", "해외증시", "거시·원자재", "암호화폐"],
-                index=0,
-                key="idx_group_filter",
-            )
-            sort_metric = st.selectbox(
-                "정렬 기준",
-                options=[
-                    "전일등락률(%)",
-                    "기간수익률(%)",
-                    "현포인트",
-                    "전고점대비(%)",
-                    "MDD(%)",
-                    "MA20이격(%)",
-                    "MA200이격(%)",
-                    "지수명",
-                ],
-                index=0,
-                key="idx_sort_metric",
-            )
-            sort_order = st.radio(
-                "정렬 방향",
-                options=["내림차순", "오름차순"],
-                index=0,
-                horizontal=True,
-                key="idx_sort_order",
-            )
-            ma_base_p = st.selectbox(
-                "기준 이평선",
-                options=[20, 60, 150, 200],
-                index=0,
-                format_func=lambda x: f"MA{x}",
-                key="idx_ma_base",
-            )
-            picked_lbl = st.selectbox(
-                "상세 분석 지수",
-                options=all_idx_labels,
-                index=0,
-                key="idx_sel_lbl",
-            )
-            chart_cols = st.multiselect(
-                "차트 표시선",
-                options=["지수", "MA20", "MA60", "MA150", "MA200"],
-                default=["지수", "MA20", "MA60", "MA200"],
-                key="idx_cols",
-            )
-
-    s_str = s_dt.strftime("%Y-%m-%d")
-    e_str = (e_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-
-    summary_rows: list[dict[str, Any]] = []
-    for spec in INDEX_UNIVERSE:
-        if group_filter != "전체" and spec["group"] != group_filter:
-            continue
-        df_tmp = load_ohlcv_cached(spec["yf_ticker"], s_str, e_str)
-        if df_tmp is None or df_tmp.empty:
-            continue
-        c_s = df_tmp["close"].astype(float)
-        cur_v = float(c_s.iloc[-1])
-        prev_v = float(c_s.iloc[-2]) if len(c_s) >= 2 else cur_v
-        first_v = float(c_s.iloc[0])
-        peak_v = float(c_s.cummax().iloc[-1])
-
-        d1_pct = ((cur_v / prev_v) - 1.0) * 100.0 if prev_v else 0.0
-        p_pct = ((cur_v / first_v) - 1.0) * 100.0 if first_v else 0.0
-        hi_pct = ((cur_v / peak_v) - 1.0) * 100.0 if peak_v else 0.0
-        dd_series = ((c_s / c_s.cummax()) - 1.0) * 100.0
-        mdd_val = float(dd_series.min()) if len(dd_series) > 0 else 0.0
-
-        ma20_v = float(c_s.rolling(20, min_periods=1).mean().iloc[-1])
-        ma60_v = float(c_s.rolling(60, min_periods=1).mean().iloc[-1])
-        ma150_v = float(c_s.rolling(150, min_periods=1).mean().iloc[-1])
-        ma200_v = float(c_s.rolling(200, min_periods=1).mean().iloc[-1])
-
-        d20_pct = ((cur_v / ma20_v) - 1.0) * 100.0 if ma20_v else 0.0
-        d200_pct = ((cur_v / ma200_v) - 1.0) * 100.0 if ma200_v else 0.0
-
-        if cur_v >= ma20_v >= ma60_v >= ma200_v:
-            align_lbl = "정배열"
-        elif cur_v <= ma20_v <= ma60_v <= ma200_v:
-            align_lbl = "역배열"
-        else:
-            align_lbl = "혼조"
-
-        summary_rows.append(
-            {
-                "지수명": spec["label"],
-                "구분": spec["group"],
-                "현포인트": round(cur_v, 2),
-                "전일등락률(%)": round(d1_pct, 2),
-                "기간수익률(%)": round(p_pct, 2),
-                "전고점대비(%)": round(hi_pct, 2),
-                "MDD(%)": round(mdd_val, 2),
-                "MA20이격(%)": round(d20_pct, 2),
-                "MA200이격(%)": round(d200_pct, 2),
-                "이평배열": align_lbl,
-                "_ma20": ma20_v,
-                "_ma60": ma60_v,
-                "_ma150": ma150_v,
-                "_ma200": ma200_v,
-                "_peak": peak_v,
-            }
-        )
-
-    summary_df = pd.DataFrame(summary_rows)
-    if not summary_df.empty:
-        ascending_flag = sort_order == "오름차순"
-        summary_df = summary_df.sort_values(by=sort_metric, ascending=ascending_flag).reset_index(drop=True)
-
-    with left_c:
-        with st.expander("2. 전체 인덱스 정렬 리스트", expanded=True):
-            if not summary_df.empty:
-                st.caption(f"정렬: {sort_metric} ({sort_order}) · {len(summary_df)}개 지수")
-                st.dataframe(
-                    summary_df[["지수명", "현포인트", "전일등락률(%)", "전고점대비(%)", "MDD(%)"]],
-                    use_container_width=True,
-                    hide_index=True,
-                    height=330,
-                )
-            else:
-                st.caption("표시할 지수 데이터가 없습니다.")
-
-    spec = idx_map[picked_lbl]
-    df_i = load_ohlcv_cached(spec["yf_ticker"], s_str, e_str)
-    picked_row = (
-        summary_df[summary_df["지수명"] == picked_lbl].iloc[0]
-        if not summary_df.empty and (summary_df["지수명"] == picked_lbl).any()
-        else None
+    st.markdown(
+        """
+        <style>
+        .lk-idx-sticky-box {
+            position: sticky;
+            top: calc(var(--lk-top-offset) + 2px);
+            z-index: 20;
+            background: var(--lk-bg-surface);
+            border: 1px solid var(--lk-border-strong);
+            border-radius: 12px;
+            padding: 10px 10px 8px 10px;
+            margin-bottom: 12px;
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+        }
+        .lk-idx-sticky-title {
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: var(--lk-accent-amber-bright);
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .lk-idx-mini-tbl {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.69rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .lk-idx-mini-tbl th {
+            color: var(--lk-text-secondary);
+            font-weight: 700;
+            text-align: right;
+            padding: 5px 4px;
+            border-bottom: 1px solid var(--lk-border-strong);
+            white-space: nowrap;
+        }
+        .lk-idx-mini-tbl th:first-child {
+            text-align: left;
+        }
+        .lk-idx-mini-tbl td {
+            padding: 5px 4px;
+            text-align: right;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+            white-space: nowrap;
+            color: var(--lk-text-primary);
+        }
+        .lk-idx-mini-tbl td:first-child {
+            text-align: left;
+            font-weight: 700;
+        }
+        .lk-idx-pos { color: #2dd4bf !important; font-weight: 700; }
+        .lk-idx-neg { color: #fb7185 !important; font-weight: 700; }
+        .lk-idx-flat { color: #94a3b8 !important; font-weight: 600; }
+        .lk-chart-sub {
+            font-size: 0.72rem;
+            color: var(--lk-text-secondary);
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
 
-    with right_c:
-        with st.expander(f"전체 지수 비교 ({sort_metric} · {sort_order})", expanded=True):
-            if not summary_df.empty:
-                show_idx_cols = [
-                    "지수명",
-                    "구분",
-                    "현포인트",
-                    "전일등락률(%)",
-                    "기간수익률(%)",
-                    "전고점대비(%)",
-                    "MDD(%)",
-                    "MA20이격(%)",
-                    "MA200이격(%)",
-                    "이평배열",
-                ]
-                st.dataframe(
-                    style_index_analysis_table(summary_df[show_idx_cols]),
-                    use_container_width=True,
-                    hide_index=True,
-                )
+    left_idx, main_idx = st.columns([1.22, 2.78], gap="large")
+
+    with left_idx:
+        with st.expander("지수 조회 설정", expanded=False):
+            idx_start = st.date_input("시작일", value=date(2020, 1, 1), key="idx_start_dt")
+            idx_end = st.date_input("마감일", value=date.today(), key="idx_end_dt")
+            group_opts = ["전체"] + sorted({str(x.get("group", "")) for x in INDEX_UNIVERSE if x.get("group")})
+            idx_group = st.selectbox("시장/그룹 필터", options=group_opts, key="idx_group_filter")
+
+    filtered_univ = [
+        x for x in INDEX_UNIVERSE
+        if idx_group == "전체" or str(x.get("group", "")) == idx_group
+    ] or list(INDEX_UNIVERSE)
+
+    fetch_start_s = (min(idx_start, date.today() - timedelta(days=400)) - timedelta(days=30)).strftime("%Y-%m-%d")
+    fetch_end_s = (max(idx_end, date.today()) + timedelta(days=2)).strftime("%Y-%m-%d")
+
+    def _pct_since(s: pd.Series, cut_ts: pd.Timestamp) -> float | None:
+        sub = s[s.index >= cut_ts]
+        if len(sub) < 2 or float(sub.iloc[0]) == 0:
+            return None
+        return float((sub.iloc[-1] / sub.iloc[0] - 1.0) * 100.0)
+
+    def _fmt_cls(v: float | None) -> tuple[str, str]:
+        if v is None or np.isnan(v):
+            return "-", "lk-idx-flat"
+        cls = "lk-idx-pos" if v > 0 else ("lk-idx-neg" if v < 0 else "lk-idx-flat")
+        return f"{v:+.2f}%", cls
+
+    series_map: dict[str, pd.Series] = {}
+    summary_rows: list[dict[str, Any]] = []
+
+    ref_today = pd.Timestamp(max(idx_end, date.today()))
+    cut_1w = ref_today - timedelta(days=7)
+    cut_6m = ref_today - timedelta(days=183)
+    ytd_prev_end = pd.Timestamp(ref_today.year, 1, 1) - timedelta(days=1)
+
+    for item in filtered_univ:
+        label = str(item.get("label", item.get("key", "")))
+        ticker = str(item.get("yf_ticker") or item.get("key") or "")
+        df_i = load_ohlcv_cached(ticker, fetch_start_s, fetch_end_s)
+        if df_i is None or df_i.empty or "close" not in df_i.columns:
+            continue
+        s_c = pd.to_numeric(df_i["close"], errors="coerce").dropna()
+        if s_c.empty:
+            continue
+        s_c.index = pd.to_datetime(s_c.index).tz_localize(None)
+        s_c = s_c[~s_c.index.duplicated(keep="last")].sort_index()
+        series_map[label] = s_c
+
+        last_px = float(s_c.iloc[-1])
+        ret_1w = _pct_since(s_c, cut_1w)
+        ret_6m = _pct_since(s_c, cut_6m)
+
+        ytd_sub = s_c[s_c.index <= ytd_prev_end]
+        if not ytd_sub.empty and float(ytd_sub.iloc[-1]) != 0:
+            ret_ytd = float((last_px / float(ytd_sub.iloc[-1]) - 1.0) * 100.0)
+        else:
+            ret_ytd = _pct_since(s_c, pd.Timestamp(ref_today.year, 1, 1))
+
+        peak_px = float(s_c.max())
+        from_high = float((last_px / peak_px - 1.0) * 100.0) if peak_px > 0 else None
+
+        summary_rows.append({
+            "지수": label,
+            "종가": f"{last_px:,.2f}",
+            "주간": ret_1w,
+            "6개월": ret_6m,
+            "YTD": ret_ytd,
+            "고점대비": from_high,
+        })
+
+    with left_idx:
+        rows_html = []
+        for r in summary_rows:
+            w_txt, w_cls = _fmt_cls(r["주간"])
+            m6_txt, m6_cls = _fmt_cls(r["6개월"])
+            y_txt, y_cls = _fmt_cls(r["YTD"])
+            h_txt, h_cls = _fmt_cls(r["고점대비"])
+            rows_html.append(
+                f"<tr>"
+                f"<td>{r['지수']}</td>"
+                f"<td>{r['종가']}</td>"
+                f"<td class='{w_cls}'>{w_txt}</td>"
+                f"<td class='{m6_cls}'>{m6_txt}</td>"
+                f"<td class='{y_cls}'>{y_txt}</td>"
+                f"<td class='{h_cls}'>{h_txt}</td>"
+                f"</tr>"
+            )
+        tbl_html = (
+            '<div class="lk-idx-sticky-box">'
+            '<div class="lk-idx-sticky-title"><span>주요 지수 현황</span><span class="lk-chart-sub">기준일 '
+            f'{ref_today.strftime("%m.%d")}</span></div>'
+            '<table class="lk-idx-mini-tbl">'
+            '<thead><tr><th>지수</th><th>종가</th><th>주간</th><th>6개월</th><th>YTD</th><th>고점대비</th></tr></thead>'
+            f'<tbody>{"".join(rows_html)}</tbody>'
+            '</table></div>'
+        )
+        st.markdown(tbl_html, unsafe_allow_html=True)
+
+    with main_idx:
+        with st.expander("지수 흐름 차트", expanded=True):
+            st.caption("ETF쇼핑 스타일 · 기간/기준 토글 반영")
+
+            if not series_map:
+                st.warning("지수 시세 데이터를 불러오지 못했습니다.")
             else:
-                st.info("전체 지수 요약 데이터가 없습니다.")
+                all_labels = list(series_map.keys())
+                default_picks = [x for x in ["코스피", "S&P 500", "나스닥", "환율(원/달러)"] if x in all_labels] or all_labels[:3]
 
-        with st.expander(f"{picked_lbl} ({spec['group']}) · 이평선(MA{ma_base_p}) 기준 분석 및 차트", expanded=True):
-            if df_i is not None and not df_i.empty and picked_row is not None:
-                cur_p = float(picked_row["현포인트"])
-                d1_p = float(picked_row["전일등락률(%)"])
-                hi_p = float(picked_row["전고점대비(%)"])
-                mdd_p = float(picked_row["MDD(%)"])
-                base_ma_val = float(picked_row[f"_ma{int(ma_base_p)}"])
-                ma_gap_pct = ((cur_p / base_ma_val) - 1.0) * 100.0 if base_ma_val else 0.0
-                ma_pos_txt = f"MA{int(ma_base_p)} 상회 ({ma_gap_pct:+.2f}%)" if cur_p >= base_ma_val else f"MA{int(ma_base_p)} 하회 ({ma_gap_pct:+.2f}%)"
+                c_rng, c_mode, c_picks = st.columns([1.3, 1.0, 2.2])
+                with c_rng:
+                    rng_choice = st.radio(
+                        "기간",
+                        options=["1M", "3M", "6M", "YTD", "1Y", "3Y", "ALL"],
+                        index=3,
+                        horizontal=True,
+                        label_visibility="collapsed",
+                        key="idx_flow_range",
+                    )
+                with c_mode:
+                    scale_mode = st.selectbox(
+                        "표시 기준",
+                        options=["정규화 수익률(%)", "원지수(pt/원)"],
+                        index=0,
+                        label_visibility="collapsed",
+                        key="idx_flow_scale",
+                    )
+                with c_picks:
+                    picked_labels = st.multiselect(
+                        "비교 지수",
+                        options=all_labels,
+                        default=default_picks,
+                        label_visibility="collapsed",
+                        key="idx_flow_picks",
+                    )
 
-                st.markdown(
-                    f'<div class="lk-kpi-grid">'
-                    f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">현포인트</div><div class="lk-kpi-num">{cur_p:,.2f}</div></div>'
-                    f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">전일등락률</div><div class="lk-kpi-num {"lk-pos" if d1_p >= 0 else "lk-neg"}">{d1_p:+.2f}%</div></div>'
-                    f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">전고점 대비</div><div class="lk-kpi-num {"lk-pos" if hi_p >= -3.0 else "lk-neg"}">{hi_p:+.2f}%</div></div>'
-                    f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">MDD</div><div class="lk-kpi-num lk-neg">{mdd_p:+.2f}%</div></div>'
-                    f'</div>'
-                    f'<div class="lk-footnote">기준 이평선(MA{int(ma_base_p)}): {base_ma_val:,.2f} · {ma_pos_txt} · 이평배열: {picked_row["이평배열"]} · 기간수익률: {float(picked_row["기간수익률(%)"]):+.2f}%</div>',
-                    unsafe_allow_html=True,
-                )
+                if not picked_labels:
+                    picked_labels = default_picks
 
-                work = pd.DataFrame(index=df_i.index)
-                work["지수"] = df_i["close"].astype(float)
-                for ma_p in (20, 60, 150, 200):
-                    work[f"MA{ma_p}"] = work["지수"].rolling(ma_p, min_periods=1).mean()
-                use_c = [c for c in chart_cols if c in work.columns]
-                if use_c:
-                    st.line_chart(work[use_c])
-                tbl = work.reset_index().rename(columns={"index": "일자"}).sort_values("일자", ascending=False)
-                st.dataframe(tbl.head(60), use_container_width=True, hide_index=True)
-            else:
-                st.info("선택한 지수 데이터를 불러오지 못했습니다.")
+                range_days = {"1M": 31, "3M": 92, "6M": 183, "1Y": 365, "3Y": 1095}
+                plot_dict: dict[str, pd.Series] = {}
+                for lbl in picked_labels:
+                    s = series_map.get(lbl)
+                    if s is None or s.empty:
+                        continue
+                    if rng_choice == "YTD":
+                        sub = s[s.index >= pd.Timestamp(ref_today.year, 1, 1)]
+                    elif rng_choice == "ALL":
+                        sub = s[s.index >= pd.Timestamp(idx_start)]
+                    else:
+                        sub = s[s.index >= ref_today - timedelta(days=range_days[rng_choice])]
+                    if sub.empty:
+                        sub = s
+                    if scale_mode == "정규화 수익률(%)":
+                        base_v = float(sub.iloc[0])
+                        plot_dict[lbl] = ((sub / base_v) - 1.0) * 100.0 if base_v != 0 else sub
+                    else:
+                        plot_dict[lbl] = sub
 
+                plot_df = pd.DataFrame(plot_dict).sort_index().ffill()
+                if plot_df.empty:
+                    st.info("선택한 기간에 표시할 차트 데이터가 없습니다.")
+                else:
+                    try:
+                        import plotly.graph_objects as go
+
+                        palette = ["#38bdf8", "#2dd4bf", "#fbbf24", "#fb7185", "#a78bfa", "#34d399"]
+                        fig = go.Figure()
+                        for i, col in enumerate(plot_df.columns):
+                            fig.add_trace(
+                                go.Scatter(
+                                    x=plot_df.index,
+                                    y=plot_df[col],
+                                    name=col,
+                                    mode="lines",
+                                    line=dict(width=2.2, color=palette[i % len(palette)]),
+                                    hovertemplate="%{x|%Y-%m-%d}<br>%{fullData.name}: %{y:+.2f}"
+                                    + ("%" if scale_mode == "정규화 수익률(%)" else "")
+                                    + "<extra></extra>",
+                                )
+                            )
+                        fig.update_layout(
+                            template="plotly_dark",
+                            height=520,
+                            margin=dict(l=8, r=8, t=12, b=8),
+                            paper_bgcolor="rgba(0,0,0,0)",
+                            plot_bgcolor="rgba(17, 22, 34, 0.55)",
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                            xaxis=dict(showgrid=False, color="#94a3b8"),
+                            yaxis=dict(
+                                gridcolor="rgba(148,163,184,0.12)",
+                                color="#94a3b8",
+                                ticksuffix="%" if scale_mode == "정규화 수익률(%)" else "",
+                            ),
+                            hovermode="x unified",
+                        )
+                        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+                    except Exception as e:
+                        st.caption(f"Plotly 폴백 사용 중: {e}")
+                        st.line_chart(plot_df, height=520, use_container_width=True)
+
+    st.stop()
 
 # ==========================================================
 # [2. 주도주분석]
@@ -4115,5 +4188,5 @@ if active_tab == "포트폴리오":
                             # 4. MDD 추이
                             st.markdown('<div class="lk-subsec-title">MDD 추이 (고점 대비 낙폭, %)</div>', unsafe_allow_html=True)
                             st.area_chart(pd.DataFrame({"MDD(%)": dd_pct}), height=210, use_container_width=True)
-                            
+
     st.stop()
