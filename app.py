@@ -761,6 +761,63 @@ def builtin_save_strategies(data: dict[str, Any]) -> None:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+def render_lk_line_chart(
+    df_lines: pd.DataFrame,
+    height: int = 420,
+    yaxis_suffix: str = "%",
+    fill_zero: bool = False,
+    key: str | None = None,
+) -> None:
+    if df_lines is None or df_lines.empty:
+        st.info("표시할 차트 데이터가 없습니다.")
+        return
+
+    work = df_lines.copy()
+    work.index = pd.to_datetime(work.index)
+    work = work.sort_index().ffill()
+
+    try:
+        import plotly.graph_objects as go
+
+        palette = ["#38bdf8", "#2dd4bf", "#fbbf24", "#fb7185", "#a78bfa", "#34d399"]
+        fig = go.Figure()
+
+        for i, col in enumerate(work.columns):
+            color = palette[i % len(palette)]
+            trace_kwargs: dict[str, Any] = dict(
+                x=work.index,
+                y=work[col],
+                name=str(col),
+                mode="lines",
+                line=dict(width=2.2, color=color),
+                hovertemplate="%{x|%Y-%m-%d}<br>%{fullData.name}: %{y:+.2f}"
+                + (yaxis_suffix if yaxis_suffix else "")
+                + "<extra></extra>",
+            )
+            if fill_zero and i == 0:
+                trace_kwargs["fill"] = "tozeroy"
+                trace_kwargs["fillcolor"] = "rgba(56, 189, 248, 0.16)"
+            fig.add_trace(go.Scatter(**trace_kwargs))
+
+        fig.update_layout(
+            template="plotly_dark",
+            height=height,
+            margin=dict(l=8, r=8, t=12, b=8),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(17, 22, 34, 0.55)",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+            xaxis=dict(showgrid=False, color="#94a3b8"),
+            yaxis=dict(
+                gridcolor="rgba(148,163,184,0.12)",
+                color="#94a3b8",
+                ticksuffix=yaxis_suffix,
+            ),
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=key)
+    except Exception as e:
+        st.caption(f"Plotly 폴백 사용 중: {e}")
+        st.line_chart(work, height=height, use_container_width=True)
 
 
 def compute_kc_series(df: pd.DataFrame, ema_p: int = 20, atr_p: int = 20, mult: float = 2.5) -> tuple[pd.Series, pd.Series, pd.Series]:
@@ -4090,7 +4147,7 @@ if active_tab == "포트폴리오":
                                 unsafe_allow_html=True,
                             )
 
-                            # 2. 누적 수익률 차트 + 바로 밑에 분석기간/대조군 한 줄 배치
+                           # 2. 누적 수익률 차트 + 바로 밑에 분석기간/대조군 한 줄 배치
                             st.markdown('<div class="lk-subsec-title">포트폴리오 합산 누적 수익률(%) vs 대조군</div>', unsafe_allow_html=True)
                             ctrl_years = st.session_state.get("reb_ana_years", 5)
                             ctrl_bench = st.session_state.get("reb_ana_benchmarks", ["S&P 500", "코스피"])
@@ -4124,7 +4181,13 @@ if active_tab == "포트폴리오":
                                         comp_dict[b_label] = ((s_b / b_base) - 1.0) * 100.0
 
                             comp_df = pd.DataFrame(comp_dict).ffill()
-                            st.line_chart(comp_df, height=250, use_container_width=True)
+                            render_lk_line_chart(
+                                comp_df,
+                                height=420,
+                                yaxis_suffix="%",
+                                fill_zero=False,
+                                key="pf_cum_return_chart",
+                            )
 
                             c_yr, c_bn = st.columns([1.0, 2.0])
                             with c_yr:
