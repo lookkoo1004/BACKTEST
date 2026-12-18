@@ -27,7 +27,7 @@ st.markdown(
     """
     <style>
     :root {
-        --lk-top-offset: 122px;
+        --lk-top-offset: 112px;
         --lk-bg-canvas: #0b0e14;
         --lk-bg-surface: #111622;
         --lk-bg-elevated: #171e2e;
@@ -50,12 +50,11 @@ st.markdown(
         --lk-accent-red: #fb7185;
         --lk-accent-red-soft: rgba(251, 113, 133, 0.14);
         --lk-lh-tight: 1.25;
-        --lk-lh-body: 1.62;
+        --lk-lh-body: 1.52;
         --lk-ls-display: -0.03em;
         --lk-ls-heading: -0.02em;
         --lk-ls-body: -0.005em;
     }
-
     .stApp,
     .stApp p,
     .stApp label,
@@ -74,7 +73,6 @@ st.markdown(
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
     }
-
     [data-testid="stIconMaterial"],
     .material-icons,
     .material-symbols-outlined,
@@ -84,30 +82,26 @@ st.markdown(
         letter-spacing: normal !important;
         font-variant-numeric: normal !important;
     }
-
     .stApp {
         background-color: var(--lk-bg-canvas) !important;
         color: var(--lk-text-primary) !important;
-        font-size: 15px !important;
+        font-size: 13px !important;
     }
-
     header[data-testid="stHeader"] {
         background: transparent !important;
         height: 0px !important;
         min-height: 0px !important;
     }
-
     .block-container {
         padding-top: var(--lk-top-offset) !important;
-        padding-bottom: 3.5rem;
+        padding-bottom: 3rem;
     }
-
     .lk-top-header {
         position: fixed;
         top: 0;
         left: 0;
         right: 0;
-        height: 60px;
+        height: 56px;
         z-index: 1000;
         background: rgba(11, 14, 20, 0.95);
         backdrop-filter: blur(14px);
@@ -115,9 +109,9 @@ st.markdown(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0 32px;
+        padding: 0 28px;
     }
-
+    /* 제목 크기 유지 */
     .lk-brand-title {
         font-size: 1.52rem;
         font-weight: 800;
@@ -127,14 +121,13 @@ st.markdown(
         white-space: nowrap;
         user-select: none;
     }
-
     .lk-brand-badge {
         display: inline-flex;
         align-items: center;
-        margin-left: 12px;
-        padding: 3px 11px;
+        margin-left: 10px;
+        padding: 2px 9px;
         border-radius: 999px;
-        font-size: 0.78rem;
+        font-size: 0.72rem;
         font-weight: 700;
         letter-spacing: 0.01em;
         color: var(--lk-accent-teal);
@@ -142,29 +135,27 @@ st.markdown(
         border: 1px solid var(--lk-accent-teal-border);
         vertical-align: middle;
     }
-
     .lk-subnav-bar {
         position: fixed;
-        top: 60px;
+        top: 56px;
         left: 0;
         right: 0;
-        height: 50px;
+        height: 44px;
         z-index: 1001;
         background: rgba(15, 20, 31, 0.97);
         backdrop-filter: blur(14px);
         border-bottom: 1px solid var(--lk-border-strong);
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 0 32px;
+        gap: 8px;
+        padding: 0 28px;
     }
-
     .lk-subnav-item {
         display: inline-flex;
         align-items: center;
         height: 100%;
-        padding: 0 18px;
-        font-size: 1.08rem;
+        padding: 0 14px;
+        font-size: 0.92rem;
         font-weight: 700;
         letter-spacing: var(--lk-ls-heading);
         color: var(--lk-text-secondary) !important;
@@ -175,95 +166,81 @@ st.markdown(
         text-decoration: none !important;
         transition: color 0.16s ease, border-color 0.16s ease;
     }
-
     .lk-subnav-item:hover {
         color: var(--lk-text-primary) !important;
     }
-
     .lk-subnav-item.active {
         color: var(--lk-accent-amber-bright) !important;
         font-weight: 800;
         border-bottom-color: var(--lk-accent-amber);
     }
-
     a.lk-nav-link {
         text-decoration: none;
     }
-
     label, .stCheckbox label p, .stRadio label p, .stSelectbox label p,
     .stNumberInput label p, .stTextInput label p, .stDateInput label p,
     .stMultiSelect label p {
-        font-size: 0.84rem !important;
+        font-size: 0.78rem !important;
         font-weight: 600 !important;
         color: var(--lk-text-secondary) !important;
         letter-spacing: -0.005em !important;
-        line-height: 1.45 !important;
+        line-height: 1.35 !important;
     }
-
     button[role="tab"] {
-        font-size: 0.92rem !important;
+        font-size: 0.82rem !important;
         font-weight: 700 !important;
         letter-spacing: var(--lk-ls-heading) !important;
         color: var(--lk-text-secondary) !important;
     }
-
     button[role="tab"][aria-selected="true"] {
         color: var(--lk-accent-amber-bright) !important;
         font-weight: 700 !important;
     }
-
     div[data-baseweb="tab-highlight"] {
         background-color: var(--lk-accent-amber) !important;
     }
-
     div[data-baseweb="input"] > div,
     div[data-baseweb="select"] > div,
     div[data-baseweb="base-input"] {
         background-color: var(--lk-bg-elevated) !important;
         border-color: var(--lk-border-strong) !important;
-        border-radius: 10px !important;
+        border-radius: 9px !important;
         color: var(--lk-text-primary) !important;
-        font-size: 0.9rem !important;
+        font-size: 0.82rem !important;
         font-weight: 500 !important;
     }
-
     div[data-baseweb="input"] input,
     div[data-baseweb="base-input"] input,
     div[data-baseweb="select"] span {
         color: var(--lk-text-primary) !important;
-        font-size: 0.9rem !important;
+        font-size: 0.82rem !important;
         font-weight: 500 !important;
     }
-
     div[data-baseweb="input"]:focus-within,
     div[data-baseweb="select"] > div:focus-within,
     div[data-baseweb="base-input"]:focus-within {
         border-color: var(--lk-accent-amber) !important;
         box-shadow: 0 0 0 1px var(--lk-accent-amber-border) !important;
     }
-
     .stButton > button, .stDownloadButton > button {
         background-color: var(--lk-bg-elevated) !important;
         color: var(--lk-text-primary) !important;
         border: 1px solid var(--lk-border-strong) !important;
-        border-radius: 10px !important;
-        font-size: 0.88rem !important;
+        border-radius: 9px !important;
+        font-size: 0.8rem !important;
         font-weight: 700 !important;
         letter-spacing: var(--lk-ls-heading) !important;
-        line-height: 1.35 !important;
+        line-height: 1.3 !important;
         transition: all 0.15s ease !important;
     }
-
     .stButton > button:hover, .stDownloadButton > button:hover {
         background-color: var(--lk-bg-hover) !important;
         border-color: var(--lk-accent-amber-border) !important;
     }
-
     span[data-testid="stCheckbox"] input:checked + div {
         background-color: var(--lk-accent-amber) !important;
         border-color: var(--lk-accent-amber) !important;
     }
-
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {
         position: sticky;
         top: calc(var(--lk-top-offset) + 4px);
@@ -271,149 +248,134 @@ st.markdown(
         overflow-y: auto;
         padding-right: 6px;
     }
-
     div[data-testid="stExpander"] {
         background-color: var(--lk-bg-surface) !important;
         border: 1px solid var(--lk-border-strong) !important;
-        border-radius: 16px !important;
-        margin-bottom: 16px !important;
+        border-radius: 14px !important;
+        margin-bottom: 14px !important;
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
     }
-
     div[data-testid="stExpander"] summary {
-        font-size: 1.06rem !important;
+        font-size: 0.92rem !important;
         font-weight: 800 !important;
         letter-spacing: var(--lk-ls-heading) !important;
-        line-height: 1.4 !important;
+        line-height: 1.35 !important;
         color: var(--lk-text-primary) !important;
-        padding: 12px 16px !important;
+        padding: 10px 14px !important;
         display: flex !important;
         align-items: center !important;
         gap: 8px !important;
     }
-
     div[data-testid="stExpander"] summary p {
-        font-size: 1.06rem !important;
+        font-size: 0.92rem !important;
         font-weight: 800 !important;
         margin: 0 !important;
     }
-
+    [data-testid="stDataFrame"] table,
+    [data-testid="stDataFrame"] th,
+    [data-testid="stDataFrame"] td {
+        font-size: 0.78rem !important;
+        line-height: 1.3 !important;
+    }
     .lk-subsec-title {
-        font-size: 0.96rem;
+        font-size: 0.85rem;
         font-weight: 700;
         color: var(--lk-text-primary);
         letter-spacing: var(--lk-ls-heading);
-        line-height: 1.4;
-        margin-top: 14px;
-        margin-bottom: 10px;
+        line-height: 1.35;
+        margin-top: 12px;
+        margin-bottom: 8px;
     }
-
     .lk-kpi-grid {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
-        gap: 12px;
+        gap: 10px;
     }
-
     .lk-kpi-cell {
         background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-border-subtle);
-        border-radius: 12px;
-        padding: 14px 16px;
+        border-radius: 11px;
+        padding: 12px 14px;
     }
-
     .lk-kpi-lbl {
-        font-size: 0.78rem;
+        font-size: 0.72rem;
         font-weight: 600;
         color: var(--lk-text-secondary);
-        margin-bottom: 6px;
-        line-height: 1.4;
+        margin-bottom: 4px;
+        line-height: 1.35;
     }
-
     .lk-kpi-num {
-        font-size: 1.26rem;
+        font-size: 1.06rem;
         font-weight: 800;
         color: var(--lk-text-primary);
         letter-spacing: var(--lk-ls-display);
         line-height: 1.25;
     }
-
-    .lk-pill-buy {
+    .lk-pill-buy, .lk-pill-sell {
         display: inline-block;
+        border-radius: 7px;
+        padding: 2px 8px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        margin-right: 6px;
+        line-height: 1.3;
+    }
+    .lk-pill-buy {
         background: var(--lk-accent-teal-soft);
         color: var(--lk-accent-teal);
         border: 1px solid var(--lk-accent-teal-border);
-        border-radius: 7px;
-        padding: 2px 9px;
-        font-size: 0.75rem;
-        font-weight: 700;
-        margin-right: 8px;
-        line-height: 1.35;
     }
-
     .lk-pill-sell {
-        display: inline-block;
         background: var(--lk-accent-amber-soft);
         color: var(--lk-accent-amber-bright);
         border: 1px solid var(--lk-accent-amber-border);
-        border-radius: 7px;
-        padding: 2px 9px;
-        font-size: 0.75rem;
-        font-weight: 700;
-        margin-right: 8px;
-        line-height: 1.35;
     }
-
     .lk-line {
-        font-size: 0.92rem;
+        font-size: 0.82rem;
         font-weight: 500;
         color: var(--lk-text-primary);
-        margin-bottom: 9px;
+        margin-bottom: 7px;
         line-height: var(--lk-lh-body);
     }
-
     .lk-footnote {
-        font-size: 0.78rem;
+        font-size: 0.72rem;
         color: var(--lk-text-secondary);
-        margin-top: 10px;
-        line-height: 1.55;
+        margin-top: 8px;
+        line-height: 1.45;
     }
-
     .lk-diag-note {
         background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-border-subtle);
         border-left: 4px solid var(--lk-accent-amber);
         border-radius: 10px;
-        padding: 14px 16px;
-        font-size: 0.9rem;
+        padding: 12px 14px;
+        font-size: 0.8rem;
         line-height: var(--lk-lh-body);
         color: var(--lk-text-primary);
-        margin-top: 14px;
+        margin-top: 12px;
     }
-
     .lk-full-strat-name {
         background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-border-strong);
-        border-radius: 10px;
-        padding: 9px 12px;
-        margin-top: 10px;
-        font-size: 0.82rem;
+        border-radius: 9px;
+        padding: 8px 11px;
+        margin-top: 8px;
+        font-size: 0.76rem;
         font-weight: 600;
-        line-height: 1.55;
+        line-height: 1.45;
         color: var(--lk-text-primary);
         word-break: break-all;
     }
-
     .lk-detail-banner {
         background: var(--lk-bg-elevated);
         border: 1px solid var(--lk-accent-amber-border);
-        border-radius: 12px;
-        padding: 12px 16px;
-        margin-bottom: 14px;
-        font-size: 0.92rem;
+        border-radius: 11px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        font-size: 0.84rem;
         font-weight: 700;
         color: var(--lk-accent-amber-bright);
     }
-
     .lk-pos { color: var(--lk-accent-teal) !important; }
     .lk-neg { color: var(--lk-accent-red) !important; }
     .lk-gold { color: var(--lk-accent-amber-bright) !important; }
