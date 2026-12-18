@@ -3847,13 +3847,13 @@ if active_tab == "포트폴리오":
                                 return None
                             return float((sub.iloc[-1] / sub.iloc[0] - 1.0) * 100.0)
 
-                        # 연환산 수익률(CAGR, 전체 시계열 기준)
+                        # 연환산 수익률(CAGR, 최대 10년 반영 시계열 기준)
                         cagr_pct: float | None = None
                         if len(val_series) >= 2 and float(val_series.iloc[0]) > 0:
                             yrs = max((val_series.index[-1] - val_series.index[0]).days / 365.25, 1 / 365.25)
                             cagr_pct = float(((val_series.iloc[-1] / val_series.iloc[0]) ** (1.0 / yrs) - 1.0) * 100.0)
 
-                        # 최대낙폭(MDD, 전체 시계열 기준)
+                        # 최대낙폭(MDD, 최대 10년 반영 시계열 기준)
                         mdd_all_pct = float(((val_series / val_series.cummax()) - 1.0).min() * 100.0)
 
                         # 월별 수익률 시리즈
@@ -3891,16 +3891,22 @@ if active_tab == "포트폴리오":
                             cls = "lk-pos" if v > 0 else ("lk-neg" if v < 0 else "")
                             return txt, cls
 
+                        actual_yrs = max((val_series.index[-1] - val_series.index[0]).days / 365.25, 0.0)
+                        period_range_txt = (
+                            f"{val_series.index[0].strftime('%Y.%m')} ~ {val_series.index[-1].strftime('%Y.%m')} "
+                            f"· 최대 10년 ({actual_yrs:.1f}년 반영)"
+                        )
+
                         kpi_specs = [
-                            ("연환산 수익률", *_fmt_kpi(cagr_pct)),
-                            ("최대낙폭", *_fmt_kpi(mdd_all_pct)),
-                            ("이번달 수익률", *_fmt_kpi(month_ret_pct)),
-                            ("올해 수익률", *_fmt_kpi(ytd_ret_pct)),
-                            ("월최고 수익률", *_fmt_kpi(best_m_pct)),
-                            ("월최저 수익률", *_fmt_kpi(worst_m_pct)),
-                            ("1년 수익률", *_fmt_kpi(ret_1y)),
-                            ("3년 수익률", *_fmt_kpi(ret_3y)),
-                            ("5년 수익률", *_fmt_kpi(ret_5y)),
+                            ("연환산 수익률 (최대 10Y)", *_fmt_kpi(cagr_pct)),
+                            ("최대낙폭 (최대 10Y)", *_fmt_kpi(mdd_all_pct)),
+                            ("이번달 수익률 (전월말 기준)", *_fmt_kpi(month_ret_pct)),
+                            ("올해 수익률 (전년말 기준)", *_fmt_kpi(ytd_ret_pct)),
+                            ("월최고 수익률 (최대 10Y)", *_fmt_kpi(best_m_pct)),
+                            ("월최저 수익률 (최대 10Y)", *_fmt_kpi(worst_m_pct)),
+                            ("1년 수익률 (최근 365일)", *_fmt_kpi(ret_1y)),
+                            ("3년 수익률 (최근 3년)", *_fmt_kpi(ret_3y)),
+                            ("5년 수익률 (최근 5년)", *_fmt_kpi(ret_5y)),
                         ]
                         cards_html = "".join(
                             f'<div class="lk-kpi-cell">'
@@ -3909,11 +3915,23 @@ if active_tab == "포트폴리오":
                             f'</div>'
                             for lbl, txt, cls in kpi_specs
                         )
-                        # 1. 수익률 요약(최상단)
-                        st.markdown('<div class="lk-subsec-title">수익률 요약</div>', unsafe_allow_html=True)
+
+                        # 1. 수익률 요약 (최상단)
                         st.markdown(
-                            f'<div class="lk-kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px;">'
+                            f'<div class="lk-subsec-title">수익률 요약 '
+                            f'<span style="color:#94a3b8; font-weight:500; font-size:0.72rem;">· {period_range_txt}</span></div>',
+                            unsafe_allow_html=True,
+                        )
+                        st.markdown(
+                            f'<div class="lk-kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 6px;">'
                             f'{cards_html}</div>',
+                            unsafe_allow_html=True,
+                        )
+                        st.markdown(
+                            '<div class="lk-footnote">'
+                            '※ 최대 10Y 항목은 보유 종목 시세 이력 중 최대 10년(실제 반영 기간 기준)으로 산출되며, '
+                            '이번달·올해 수익률은 각각 전월말/전년말 대비, 1·3·5년 수익률은 최근 경과 기간 대비입니다.'
+                            '</div>',
                             unsafe_allow_html=True,
                         )
 
@@ -4015,5 +4033,4 @@ if active_tab == "포트폴리오":
                         # 4. MDD 추이
                         st.markdown('<div class="lk-subsec-title">MDD 추이 (고점 대비 낙폭, %)</div>', unsafe_allow_html=True)
                         st.area_chart(pd.DataFrame({"MDD(%)": dd_pct}), height=210, use_container_width=True)
-
     st.stop()
