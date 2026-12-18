@@ -422,7 +422,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-NAV_TABS = ["지수분석", "주도주분석", "백테스트", "자산배분"]
+NAV_TABS = ["지수분석", "주도주분석", "백테스트", "자산배분","리밸런싱"]
 qp_tab = st.query_params.get("tab", "백테스트")
 if qp_tab not in NAV_TABS:
     qp_tab = "백테스트"
@@ -3327,7 +3327,8 @@ elif active_tab == "백테스트":
 # ==========================================================
 # [4. 자산배분]
 # ==========================================================
-else:
+
+elif active_tab == "자산배분":
     left_a, right_a = st.columns([1.3, 3.2], gap="large")
     all_tk = list(ALLOC_ETF_INFO.keys())
     with left_a:
@@ -3383,3 +3384,527 @@ else:
                     st.line_chart(pd.DataFrame({"포트폴리오": eq}, index=px.index))
                 else:
                     st.info("선택한 ETF 데이터를 불러오지 못했습니다.")
+
+# ==========================================================
+# [5. 리밸런싱 탭 - 좌측 패널(계좌/기입) + 본문 요약/시각화/표]
+# ==========================================================
+REB_PORTFOLIOS_FILE = "lk_rebalance_portfolios.json"
+
+REB_EXTRA_UNIVERSE: list[tuple[str, str, str]] = [
+    ("QQQ", "Invesco QQQ Trust", "US_ETF"),
+    ("IVV", "iShares Core S&P 500 ETF", "US_ETF"),
+    ("IEF", "iShares 7-10 Year Treasury ETF", "US_ETF"),
+    ("GLDM", "SPDR Gold MiniShares Trust", "US_ETF"),
+    ("411060", "ACE KRX금현물", "KR_ETF"),
+    ("486290", "ACE 미국배당다우존스", "KR_ETF"),
+    ("483280", "TIGER 미국배당다우존스", "KR_ETF"),
+    ("494300", "KODEX 미국배당다우존스", "KR_ETF"),
+    ("148070", "KIWOOM 국고채10년", "KR_ETF"),
+    ("133690", "TIGER 미국나스닥100", "KR_ETF"),
+    ("102110", "TIGER 200", "KR_ETF"),
+    ("309230", "ACE 미국WideMoat동일가중", "KR_ETF"),
+    ("251350", "KODEX MSCI선진국", "KR_ETF"),
+    ("182480", "TIGER 미국MSCI리츠(합성 H)", "KR_ETF"),
+]
+
+
+def _reb_normalize_code(code: str, name: str = "") -> str:
+    c = str(code or "").strip().upper()
+    n = str(name or "").strip()
+    if c in ("합성 H", "합성H", "") or ("MSCI리츠" in n and c != "182480"):
+        return "182480"
+    return c
+
+
+def _reb_extract_code(selected_search: str, code_to_name: dict[str, str]) -> tuple[str, str]:
+    s = str(selected_search or "").strip()
+    m = re.search(r"\(([0-9A-Za-z.-]+)\)\s*·", s)
+    if m:
+        code = m.group(1).strip().upper()
+    else:
+        all_parens = re.findall(r"\(([^()]+)\)", s)
+        code = all_parens[-1].strip().upper() if all_parens else ""
+    code = _reb_normalize_code(code, s)
+    name = code_to_name.get(code) or re.sub(r"\s*\([^()]+\)\s*·.*$", "", s).strip()
+    return code, name
+
+
+def _reb_merged_universe() -> list[tuple[str, str, str]]:
+    base = get_stocks_cached() if "get_stocks_cached" in globals() else DEFAULT_STOCK_UNIVERSE
+    seen: set[str] = set()
+    merged: list[tuple[str, str, str]] = []
+    for code, name, mkt in list(REB_EXTRA_UNIVERSE) + list(base):
+        c = str(code).strip().upper()
+        if c and c not in seen:
+            seen.add(c)
+            merged.append((c, str(name).strip(), str(mkt).strip()))
+    return merged
+
+
+def _load_reb_portfolios() -> dict[str, Any]:
+    data: dict[str, Any] | None = None
+    if os.path.exists(REB_PORTFOLIOS_FILE):
+        try:
+            with open(REB_PORTFOLIOS_FILE, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict) and loaded:
+                data = loaded
+        except Exception:
+            data = None
+    if data is None:
+        data = {
+            "기본 계좌": {
+                "cash": 0.0,
+                "holdings": [
+                    {
+                        "종목명": "TIGER 미국나스닥100",
+                        "코드": "133690",
+                        "거래일": date.today().strftime("%Y-%m-%d"),
+                        "평단가": 140000.0,
+                        "수량": 50.0,
+                        "목표비중": 40.0,
+                    },
+                    {
+                        "종목명": "KIWOOM 국고채10년",
+                        "코드": "148070",
+                        "거래일": date.today().strftime("%Y-%m-%d"),
+                        "평단가": 112000.0,
+                        "수량": 80.0,
+                        "목표비중": 35.0,
+                    },
+                    {
+                        "종목명": "ACE KRX금현물",
+                        "코드": "411060",
+                        "거래일": date.today().strftime("%Y-%m-%d"),
+                        "평단가": 16000.0,
+                        "수량": 200.0,
+                        "목표비중": 25.0,
+                    },
+                ],
+            }
+        }
+    for payload in data.values():
+        if isinstance(payload, dict):
+            for row in payload.get("holdings", []):
+                row["코드"] = _reb_normalize_code(row.get("코드", ""), row.get("종목명", ""))
+    return data
+
+
+def _save_reb_portfolios(data: dict[str, Any]) -> None:
+    try:
+        with open(REB_PORTFOLIOS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def _reb_fetch_price(code: str, fallback_px: float, name: str = "") -> float:
+    clean_code = _reb_normalize_code(code, name)
+    if not clean_code:
+        return float(fallback_px or 0.0)
+    end_s = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
+    start_s = (date.today() - timedelta(days=20)).strftime("%Y-%m-%d")
+    try:
+        df_px = load_ohlcv_cached(clean_code, start_s, end_s)
+        if df_px is not None and not df_px.empty and "close" in df_px.columns:
+            vals = pd.to_numeric(df_px["close"], errors="coerce").dropna()
+            if not vals.empty and float(vals.iloc[-1]) > 0:
+                return float(vals.iloc[-1])
+    except Exception:
+        pass
+    return float(fallback_px or 0.0)
+
+
+def _style_reb_holdings_table(df_view: pd.DataFrame):
+    def _row_style(row: pd.Series) -> list[str]:
+        styles = [""] * len(row)
+        pnl_pct = float(row.get("수익률", 0.0) or 0.0)
+        pnl_amt = float(row.get("수익금", 0.0) or 0.0)
+        w_diff = float(row.get("비중차이", 0.0) or 0.0)
+        cur_w = float(row.get("비중", 0.0) or 0.0)
+        tgt_w = float(row.get("목표비중", 0.0) or 0.0)
+
+        for idx, col in enumerate(row.index):
+            if col == "종목명":
+                styles[idx] = "font-weight: 800; color: #f8fafc;"
+            elif col == "코드":
+                styles[idx] = "color: #94a3b8; font-weight: 600;"
+            elif col in ("수익률", "수익금"):
+                v = pnl_pct if col == "수익률" else pnl_amt
+                if v > 0:
+                    styles[idx] = "color: #2dd4bf; font-weight: 800; background: rgba(45, 212, 191, 0.09);"
+                elif v < 0:
+                    styles[idx] = "color: #fb7185; font-weight: 800; background: rgba(251, 113, 133, 0.09);"
+            elif col == "목표비중":
+                styles[idx] = "color: #e2e8f0; font-weight: 600;"
+            elif col == "비중":
+                if abs(cur_w - tgt_w) >= 5.0:
+                    styles[idx] = "color: #fbbf24; font-weight: 800; background: rgba(245, 158, 11, 0.14);"
+                elif cur_w > tgt_w:
+                    styles[idx] = "color: #fb7185; font-weight: 700; background: rgba(251, 113, 133, 0.09);"
+                elif cur_w < tgt_w:
+                    styles[idx] = "color: #2dd4bf; font-weight: 700; background: rgba(45, 212, 191, 0.09);"
+                else:
+                    styles[idx] = "color: #cbd5e1; font-weight: 700;"
+            elif col == "비중차이":
+                if w_diff > 0:
+                    styles[idx] = "color: #2dd4bf; font-weight: 800; background: rgba(45, 212, 191, 0.14);"
+                elif w_diff < 0:
+                    styles[idx] = "color: #fbbf24; font-weight: 800; background: rgba(245, 158, 11, 0.14);"
+                else:
+                    styles[idx] = "color: #94a3b8; font-weight: 600;"
+        return styles
+
+    return df_view.style.apply(_row_style, axis=1).format({
+        "평가금액": "{:,.0f}",
+        "수익률": "{:+.2f}%",
+        "수익금": "{:+,.0f}",
+        "현재주가": "{:,.0f}",
+        "평단가": "{:,.0f}",
+        "수량": "{:,.4f}",
+        "목표비중": "{:.2f}%",
+        "비중": "{:.2f}%",
+        "비중차이": "{:+.2f}%p",
+    })
+
+
+if active_tab == "리밸런싱":
+    st.markdown('<div class="lk-detail-banner">리밸런싱 · 포트폴리오 시트</div>', unsafe_allow_html=True)
+
+    store = st.session_state.setdefault("lk_reb_portfolios", _load_reb_portfolios())
+    for payload in store.values():
+        if isinstance(payload, dict):
+            for row in payload.get("holdings", []):
+                row["코드"] = _reb_normalize_code(row.get("코드", ""), row.get("종목명", ""))
+
+    acct_names = list(store.keys())
+    cur_acct = st.session_state.get("lk_reb_active_acct")
+    if cur_acct not in store:
+        cur_acct = acct_names[0]
+        st.session_state["lk_reb_active_acct"] = cur_acct
+
+    left_panel, main_panel = st.columns([1.05, 2.95], gap="large")
+
+    with left_panel:
+        with st.expander("1. 포트폴리오 관리", expanded=True):
+            tab_load, tab_create = st.tabs(["계좌 불러오기", "계좌 생성"])
+
+            with tab_load:
+                picked_acct = st.selectbox(
+                    "저장된 계좌",
+                    options=acct_names,
+                    index=acct_names.index(cur_acct),
+                    key="reb_acct_select",
+                )
+                if picked_acct != cur_acct:
+                    st.session_state["lk_reb_active_acct"] = picked_acct
+                    st.rerun()
+
+                c_save, c_del = st.columns(2)
+                with c_save:
+                    if st.button("저장", use_container_width=True, key="reb_btn_save_acct"):
+                        _save_reb_portfolios(store)
+                        st.success("저장 완료")
+                with c_del:
+                    if st.button("삭제", use_container_width=True, key="reb_btn_del_acct"):
+                        if len(store) <= 1:
+                            st.warning("최소 1개 계좌 필요")
+                        else:
+                            del store[picked_acct]
+                            st.session_state["lk_reb_active_acct"] = next(iter(store.keys()))
+                            _save_reb_portfolios(store)
+                            st.rerun()
+
+            with tab_create:
+                new_acct_name = st.text_input(
+                    "새 계좌 이름",
+                    placeholder="예: ISA, 연금저축",
+                    key="reb_new_acct_name",
+                )
+                if st.button("계좌 생성", use_container_width=True, key="reb_btn_create_acct"):
+                    name_clean = (new_acct_name or "").strip()
+                    if not name_clean:
+                        st.warning("계좌 이름을 입력하세요.")
+                    elif name_clean in store:
+                        st.warning("이미 있는 계좌입니다.")
+                    else:
+                        store[name_clean] = {"cash": 0.0, "holdings": []}
+                        st.session_state["lk_reb_active_acct"] = name_clean
+                        _save_reb_portfolios(store)
+                        st.rerun()
+
+        acct_data = store.setdefault(picked_acct, {"cash": 0.0, "holdings": []})
+        holdings: list[dict[str, Any]] = acct_data.setdefault("holdings", [])
+
+        with st.expander("2. 종목 검색 / 입력", expanded=True):
+            universe = _reb_merged_universe()
+            code_to_name = {str(c).strip().upper(): str(n).strip() for c, n, _ in universe}
+            search_options = [f"{name} ({code}) · {mkt}" for code, name, mkt in universe]
+
+            selected_search = st.selectbox("종목 검색", options=search_options, key="reb_search_pick")
+            in_avg = st.number_input("평단가", min_value=0.0, value=0.0, step=100.0, key="reb_input_avg")
+            in_qty = st.number_input("보유수량", min_value=0.0, value=0.0, step=1.0, key="reb_input_qty")
+
+            if st.button("기록", use_container_width=True, key="reb_btn_record"):
+                clean_code, clean_name = _reb_extract_code(selected_search, code_to_name)
+
+                if not clean_code:
+                    st.warning("종목을 선택하세요.")
+                elif in_qty <= 0:
+                    st.warning("보유수량은 0보다 커야 합니다.")
+                else:
+                    merged = False
+                    for row in holdings:
+                        row_code = _reb_normalize_code(row.get("코드", ""), row.get("종목명", ""))
+                        if row_code == clean_code:
+                            old_qty = float(row.get("수량", 0.0) or 0.0)
+                            old_avg = float(row.get("평단가", 0.0) or 0.0)
+                            new_qty = old_qty + float(in_qty)
+                            new_avg = (
+                                ((old_qty * old_avg) + (float(in_qty) * float(in_avg))) / new_qty
+                                if new_qty > 0
+                                else float(in_avg)
+                            )
+                            row["종목명"] = clean_name
+                            row["코드"] = clean_code
+                            row["거래일"] = date.today().strftime("%Y-%m-%d")
+                            row["수량"] = new_qty
+                            row["평단가"] = new_avg
+                            merged = True
+                            break
+                    if not merged:
+                        holdings.append({
+                            "종목명": clean_name,
+                            "코드": clean_code,
+                            "거래일": date.today().strftime("%Y-%m-%d"),
+                            "평단가": float(in_avg),
+                            "수량": float(in_qty),
+                            "목표비중": 0.0,
+                        })
+                    _save_reb_portfolios(store)
+                    st.rerun()
+
+    with main_panel:
+        if not holdings:
+            st.info(f"**{picked_acct}** 계좌에 보유 종목이 없습니다. 좌측 '2. 종목 검색 / 입력'에서 기록해 주세요.")
+            st.stop()
+
+        universe_now = _reb_merged_universe()
+        name_map = {str(c).strip().upper(): str(n).strip() for c, n, _ in universe_now}
+
+        enriched_rows = []
+        total_eval = 0.0
+        total_cost = 0.0
+
+        for h in holdings:
+            name_raw = str(h.get("종목명", "") or "").strip()
+            code = _reb_normalize_code(h.get("코드", ""), name_raw)
+            h["코드"] = code
+            name = name_raw or name_map.get(code, code)
+            avg_px = float(pd.to_numeric(h.get("평단가", 0.0), errors="coerce") or 0.0)
+            qty = float(pd.to_numeric(h.get("수량", 0.0), errors="coerce") or 0.0)
+            target_w = float(pd.to_numeric(h.get("목표비중", 0.0), errors="coerce") or 0.0)
+            cur_px = _reb_fetch_price(code, avg_px, name)
+
+            eval_amt = cur_px * qty
+            cost_amt = avg_px * qty
+            pnl_amt = eval_amt - cost_amt
+            pnl_pct = ((pnl_amt / cost_amt) * 100.0) if cost_amt > 0 else 0.0
+
+            total_eval += eval_amt
+            total_cost += cost_amt
+            enriched_rows.append({
+                "종목명": name,
+                "코드": code,
+                "평가금액": eval_amt,
+                "목표비중": target_w,
+                "평단가": avg_px,
+                "수량": qty,
+                "현재주가": cur_px,
+                "수익률": pnl_pct,
+                "수익금": pnl_amt,
+            })
+
+        total_pnl = total_eval - total_cost
+        total_pnl_pct = ((total_pnl / total_cost) * 100.0) if total_cost > 0 else 0.0
+        target_sum = sum(r["목표비중"] for r in enriched_rows)
+
+        with st.expander(f"결과 요약 및 보유 종목 · {picked_acct}", expanded=True):
+            st.markdown(
+                f'<div class="lk-kpi-grid">'
+                f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">총평가액</div><div class="lk-kpi-num">{total_eval:,.0f}원</div></div>'
+                f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">총수익금</div><div class="lk-kpi-num {"lk-pos" if total_pnl >= 0 else "lk-neg"}">{total_pnl:+,.0f}원</div></div>'
+                f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">총수익률</div><div class="lk-kpi-num {"lk-pos" if total_pnl_pct >= 0 else "lk-neg"}">{total_pnl_pct:+.2f}%</div></div>'
+                f'<div class="lk-kpi-cell"><div class="lk-kpi-lbl">목표비중 합계</div><div class="lk-kpi-num {"lk-gold" if abs(target_sum - 100.0) > 0.01 else "lk-pos"}">{target_sum:.1f}%</div></div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+            table_rows = []
+            for r in enriched_rows:
+                cur_w = (r["평가금액"] / total_eval * 100.0) if total_eval > 0 else 0.0
+                weight_diff = round(float(r["목표비중"]) - cur_w, 2)
+
+                table_rows.append({
+                    "종목명": r["종목명"],
+                    "코드": r["코드"],
+                    "평가금액": round(r["평가금액"], 0),
+                    "수익률": round(r["수익률"], 2),
+                    "수익금": round(r["수익금"], 0),
+                    "현재주가": round(r["현재주가"], 2),
+                    "평단가": round(r["평단가"], 2),
+                    "수량": round(r["수량"], 4),
+                    "목표비중": round(r["목표비중"], 2),
+                    "비중": round(cur_w, 2),
+                    "비중차이": weight_diff,
+                })
+
+            display_cols = [
+                "종목명", "코드", "평가금액", "수익률", "수익금",
+                "현재주가", "평단가", "수량", "목표비중", "비중", "비중차이",
+            ]
+            df_view = pd.DataFrame(table_rows, columns=display_cols)
+
+            st.markdown('<div class="lk-subsec-title">보유 종목</div>', unsafe_allow_html=True)
+            try:
+                st.dataframe(_style_reb_holdings_table(df_view), use_container_width=True, hide_index=True)
+            except Exception:
+                st.dataframe(df_view, use_container_width=True, hide_index=True)
+
+            with st.expander("목표비중 입력 / 종목 수정·삭제", expanded=False):
+                edit_df = st.data_editor(
+                    pd.DataFrame(holdings),
+                    num_rows="dynamic",
+                    use_container_width=True,
+                    hide_index=True,
+                    key="reb_holdings_editor",
+                )
+                if st.button("목표비중·수정 반영 및 저장", key="reb_btn_apply_edit"):
+                    edited_rows = edit_df.to_dict(orient="records")
+                    for row in edited_rows:
+                        row["코드"] = _reb_normalize_code(row.get("코드", ""), row.get("종목명", ""))
+                    acct_data["holdings"] = edited_rows
+                    _save_reb_portfolios(store)
+                    st.rerun()
+
+        with st.expander("수익률 분석", expanded=True):
+            codes_avail = [r["코드"] for r in enriched_rows if r["코드"]]
+            qty_map = {r["코드"]: float(r["수량"]) for r in enriched_rows if r["코드"]}
+
+            if not codes_avail:
+                st.info("분석할 보유 종목이 없습니다.")
+            else:
+                lookback_years = st.selectbox(
+                    "분석 기간(합산 수익률·MDD)",
+                    options=[1, 3, 5, 10],
+                    index=2,
+                    format_func=lambda y: f"최근 {y}년",
+                    key="reb_ana_years",
+                )
+                show_benchmarks = st.multiselect(
+                    "누적 수익률 대조군",
+                    options=["S&P 500", "코스피"],
+                    default=["S&P 500", "코스피"],
+                    key="reb_ana_benchmarks",
+                )
+
+                fetch_years = max(int(lookback_years), 10)
+                start_dt = (date.today() - timedelta(days=365 * fetch_years + 45)).strftime("%Y-%m-%d")
+                end_dt = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
+
+                close_map: dict[str, pd.Series] = {}
+                for c in codes_avail:
+                    df_h = load_ohlcv_cached(c, start_dt, end_dt)
+                    if df_h is not None and not df_h.empty and "close" in df_h.columns:
+                        s_c = pd.to_numeric(df_h["close"], errors="coerce").dropna()
+                        s_c.index = pd.to_datetime(s_c.index).tz_localize(None)
+                        close_map[c] = s_c[~s_c.index.duplicated(keep="last")].sort_index()
+
+                if not close_map:
+                    st.info("시세 데이터를 불러오지 못했습니다.")
+                else:
+                    px_df = pd.DataFrame(close_map).sort_index().ffill().dropna(how="all")
+                    val_series = pd.Series(0.0, index=px_df.index)
+                    for c in px_df.columns:
+                        val_series = val_series + px_df[c].fillna(0.0) * qty_map.get(c, 0.0)
+
+                    cut_ts = pd.Timestamp(date.today() - timedelta(days=365 * int(lookback_years)))
+                    val_cut = val_series[val_series.index >= cut_ts]
+                    if val_cut.empty:
+                        val_cut = val_series
+
+                    base_v = float(val_cut.iloc[0]) if float(val_cut.iloc[0]) > 0 else 1.0
+                    port_cum_pct = ((val_cut / base_v) - 1.0) * 100.0
+                    dd_pct = ((val_cut / val_cut.cummax()) - 1.0) * 100.0
+
+                    st.markdown('<div class="lk-subsec-title">포트폴리오 합산 누적 수익률(%) vs 대조군</div>', unsafe_allow_html=True)
+                    comp_dict: dict[str, pd.Series] = {"포트폴리오": port_cum_pct}
+
+                    bench_tickers = {
+                        "S&P 500": "^GSPC",
+                        "코스피": "^KS11",
+                    }
+                    for b_label in show_benchmarks:
+                        b_sym = bench_tickers.get(b_label)
+                        if not b_sym:
+                            continue
+                        df_b = load_ohlcv_cached(b_sym, start_dt, end_dt)
+                        if df_b is not None and not df_b.empty and "close" in df_b.columns:
+                            s_b = pd.to_numeric(df_b["close"], errors="coerce").dropna()
+                            s_b.index = pd.to_datetime(s_b.index).tz_localize(None)
+                            s_b = s_b[~s_b.index.duplicated(keep="last")].sort_index()
+                            s_b = s_b.reindex(val_cut.index).ffill()
+                            if not s_b.dropna().empty and float(s_b.dropna().iloc[0]) > 0:
+                                b_base = float(s_b.dropna().iloc[0])
+                                comp_dict[b_label] = ((s_b / b_base) - 1.0) * 100.0
+
+                    comp_df = pd.DataFrame(comp_dict).ffill()
+                    st.line_chart(comp_df, height=250, use_container_width=True)
+
+                    st.markdown('<div class="lk-subsec-title">월별 수익률표 (최근 10년, %)</div>', unsafe_allow_html=True)
+                    m_ret = val_series.resample("ME").last().pct_change() * 100.0
+                    m_ret = m_ret.dropna()
+                    years_all = sorted(m_ret.index.year.unique().tolist())
+                    target_years = years_all[-10:] if len(years_all) >= 10 else years_all
+
+                    month_cols = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                    heat_rows: dict[Any, dict[str, float]] = {}
+                    for y in target_years:
+                        row_d = {m: np.nan for m in month_cols}
+                        sub = m_ret[m_ret.index.year == y]
+                        for dt_i, v_i in sub.items():
+                            row_d[month_cols[dt_i.month - 1]] = round(float(v_i), 1)
+                        heat_rows[str(y)] = row_d
+
+                    heat_df = pd.DataFrame.from_dict(heat_rows, orient="index")[month_cols]
+                    avg_row = {
+                        m: round(float(heat_df[m].mean(skipna=True)), 1) if heat_df[m].notna().any() else np.nan
+                        for m in month_cols
+                    }
+                    heat_df.loc["평균"] = avg_row
+
+                    def _style_heatmap(df_h: pd.DataFrame):
+                        def _cell_css(val: Any) -> str:
+                            if pd.isna(val):
+                                return "color: #64748b; background: transparent;"
+                            v = float(val)
+                            alpha = min(0.55, max(0.10, abs(v) / 10.0))
+                            if v > 0:
+                                return f"background-color: rgba(45, 212, 191, {alpha:.2f}); color: #ecfdf5; font-weight: 700;"
+                            if v < 0:
+                                return f"background-color: rgba(251, 113, 133, {alpha:.2f}); color: #fff1f2; font-weight: 700;"
+                            return "background-color: rgba(148, 163, 184, 0.14); color: #cbd5e1;"
+
+                        styled = df_h.style.map(_cell_css).format("{:+.1f}", na_rep="-")
+                        styled = styled.set_properties(
+                            subset=pd.IndexSlice[["평균"], :],
+                            **{"font-weight": "800", "border-top": "1px solid rgba(245,158,11,0.45)"},
+                        )
+                        return styled
+
+                    st.dataframe(_style_heatmap(heat_df), use_container_width=True)
+
+                    st.markdown('<div class="lk-subsec-title">MDD 추이 (고점 대비 낙폭, %)</div>', unsafe_allow_html=True)
+                    st.area_chart(pd.DataFrame({"MDD(%)": dd_pct}), height=210, use_container_width=True)
+
+    st.stop()
