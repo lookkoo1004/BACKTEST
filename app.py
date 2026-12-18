@@ -422,7 +422,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-NAV_TABS = ["지수분석", "주도주분석", "백테스트", "자산배분","리밸런싱"]
+NAV_TABS = ["지수분석", "백테스트", "포트폴리오", "주도주분석", "자산배분"]
 qp_tab = st.query_params.get("tab", "백테스트")
 if qp_tab not in NAV_TABS:
     qp_tab = "백테스트"
@@ -3386,7 +3386,7 @@ elif active_tab == "자산배분":
                     st.info("선택한 ETF 데이터를 불러오지 못했습니다.")
 
 # ==========================================================
-# [5. 리밸런싱 탭 - 좌측 패널(계좌/기입) + 본문 요약/시각화/표]
+# [5. 포트폴리오 탭 - 좌측 패널(계좌/기입) + 본문 요약/시각화/표]
 # ==========================================================
 REB_PORTFOLIOS_FILE = "lk_rebalance_portfolios.json"
 
@@ -3568,8 +3568,8 @@ def _style_reb_holdings_table(df_view: pd.DataFrame):
     })
 
 
-if active_tab == "리밸런싱":
-    st.markdown('<div class="lk-detail-banner">리밸런싱 · 포트폴리오 시트</div>', unsafe_allow_html=True)
+if active_tab == "포트폴리오":
+    st.markdown('<div class="lk-detail-banner">포트폴리오 · 리밸런싱 시트</div>', unsafe_allow_html=True)
 
     store = st.session_state.setdefault("lk_reb_portfolios", _load_reb_portfolios())
     for payload in store.values():
@@ -3771,13 +3771,73 @@ if active_tab == "리밸런싱":
             except Exception:
                 st.dataframe(df_view, use_container_width=True, hide_index=True)
 
-            with st.expander("목표비중 입력 / 종목 수정·삭제", expanded=False):
+            with st.expander("목표비중 입력 / 종목 수정·삭제 / 순서 변경", expanded=False):
+                st.caption("표에서 행을 클릭해 선택한 뒤 [▲ 위로] / [▼ 아래로]로 순서를 바꾸세요.")
+
+                order_df = pd.DataFrame([
+                    {
+                        "순번": i + 1,
+                        "종목명": r.get("종목명", ""),
+                        "코드": r.get("코드", ""),
+                        "목표비중": float(r.get("목표비중", 0.0) or 0.0),
+                        "수량": float(r.get("수량", 0.0) or 0.0),
+                        "평단가": float(r.get("평단가", 0.0) or 0.0),
+                    }
+                    for i, r in enumerate(holdings)
+                ])
+
+                ev_order = st.dataframe(
+                    order_df,
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key=f"reb_order_table_{picked_acct}",
+                )
+
+                sel_rows = []
+                if ev_order is not None and hasattr(ev_order, "selection"):
+                    sel_rows = list(getattr(ev_order.selection, "rows", []) or [])
+                sel_idx = int(sel_rows[0]) if sel_rows else None
+
+                c_info, c_up, c_dn = st.columns([6.0, 1.0, 1.0])
+                with c_info:
+                    if sel_idx is not None and 0 <= sel_idx < len(holdings):
+                        st.markdown(
+                            f"선택됨: **{sel_idx + 1}. {holdings[sel_idx].get('종목명', '')}** "
+                            f"<span style='color:#94a3b8;'>({holdings[sel_idx].get('코드', '')})</span>",
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.markdown("<span style='color:#94a3b8;'>이동할 행을 표에서 선택하세요.</span>", unsafe_allow_html=True)
+                with c_up:
+                    if st.button(
+                        "▲ 위로",
+                        key=f"reb_tbl_up_{picked_acct}",
+                        disabled=(sel_idx is None or sel_idx <= 0),
+                        use_container_width=True,
+                    ):
+                        holdings[sel_idx - 1], holdings[sel_idx] = holdings[sel_idx], holdings[sel_idx - 1]
+                        _save_reb_portfolios(store)
+                        st.rerun()
+                with c_dn:
+                    if st.button(
+                        "▼ 아래로",
+                        key=f"reb_tbl_dn_{picked_acct}",
+                        disabled=(sel_idx is None or sel_idx >= len(holdings) - 1),
+                        use_container_width=True,
+                    ):
+                        holdings[sel_idx + 1], holdings[sel_idx] = holdings[sel_idx], holdings[sel_idx + 1]
+                        _save_reb_portfolios(store)
+                        st.rerun()
+
+                st.divider()
                 edit_df = st.data_editor(
                     pd.DataFrame(holdings),
                     num_rows="dynamic",
                     use_container_width=True,
                     hide_index=True,
-                    key="reb_holdings_editor",
+                    key=f"reb_holdings_editor_{picked_acct}",
                 )
                 if st.button("목표비중·수정 반영 및 저장", key="reb_btn_apply_edit"):
                     edited_rows = edit_df.to_dict(orient="records")
