@@ -3816,21 +3816,7 @@ if active_tab == "포트폴리오":
             if not codes_avail:
                 st.info("분석할 보유 종목이 없습니다.")
             else:
-                lookback_years = st.selectbox(
-                    "분석 기간(합산 수익률·MDD)",
-                    options=[1, 3, 5, 10],
-                    index=2,
-                    format_func=lambda y: f"최근 {y}년",
-                    key="reb_ana_years",
-                )
-                show_benchmarks = st.multiselect(
-                    "누적 수익률 대조군",
-                    options=["S&P 500", "코스피"],
-                    default=["S&P 500", "코스피"],
-                    key="reb_ana_benchmarks",
-                )
-
-                fetch_years = max(int(lookback_years), 10)
+                fetch_years = 10
                 start_dt = (date.today() - timedelta(days=365 * fetch_years + 45)).strftime("%Y-%m-%d")
                 end_dt = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
 
@@ -3849,84 +3835,185 @@ if active_tab == "포트폴리오":
                     val_series = pd.Series(0.0, index=px_df.index)
                     for c in px_df.columns:
                         val_series = val_series + px_df[c].fillna(0.0) * qty_map.get(c, 0.0)
+                    val_series = val_series[val_series > 0].dropna()
 
-                    cut_ts = pd.Timestamp(date.today() - timedelta(days=365 * int(lookback_years)))
-                    val_cut = val_series[val_series.index >= cut_ts]
-                    if val_cut.empty:
-                        val_cut = val_series
+                    if val_series.empty:
+                        st.info("유효한 평가금액 시계열이 없습니다.")
+                    else:
+                        def _period_ret_pct(s: pd.Series, days: int) -> float | None:
+                            cut = pd.Timestamp(date.today() - timedelta(days=days))
+                            sub = s[s.index >= cut]
+                            if len(sub) < 2 or float(sub.iloc[0]) <= 0:
+                                return None
+                            return float((sub.iloc[-1] / sub.iloc[0] - 1.0) * 100.0)
 
-                    base_v = float(val_cut.iloc[0]) if float(val_cut.iloc[0]) > 0 else 1.0
-                    port_cum_pct = ((val_cut / base_v) - 1.0) * 100.0
-                    dd_pct = ((val_cut / val_cut.cummax()) - 1.0) * 100.0
+                        # 연환산 수익률(CAGR, 전체 시계열 기준)
+                        cagr_pct: float | None = None
+                        if len(val_series) >= 2 and float(val_series.iloc[0]) > 0:
+                            yrs = max((val_series.index[-1] - val_series.index[0]).days / 365.25, 1 / 365.25)
+                            cagr_pct = float(((val_series.iloc[-1] / val_series.iloc[0]) ** (1.0 / yrs) - 1.0) * 100.0)
 
-                    st.markdown('<div class="lk-subsec-title">포트폴리오 합산 누적 수익률(%) vs 대조군</div>', unsafe_allow_html=True)
-                    comp_dict: dict[str, pd.Series] = {"포트폴리오": port_cum_pct}
+                        # 최대낙폭(MDD, 전체 시계열 기준)
+                        mdd_all_pct = float(((val_series / val_series.cummax()) - 1.0).min() * 100.0)
 
-                    bench_tickers = {
-                        "S&P 500": "^GSPC",
-                        "코스피": "^KS11",
-                    }
-                    for b_label in show_benchmarks:
-                        b_sym = bench_tickers.get(b_label)
-                        if not b_sym:
-                            continue
-                        df_b = load_ohlcv_cached(b_sym, start_dt, end_dt)
-                        if df_b is not None and not df_b.empty and "close" in df_b.columns:
-                            s_b = pd.to_numeric(df_b["close"], errors="coerce").dropna()
-                            s_b.index = pd.to_datetime(s_b.index).tz_localize(None)
-                            s_b = s_b[~s_b.index.duplicated(keep="last")].sort_index()
-                            s_b = s_b.reindex(val_cut.index).ffill()
-                            if not s_b.dropna().empty and float(s_b.dropna().iloc[0]) > 0:
-                                b_base = float(s_b.dropna().iloc[0])
-                                comp_dict[b_label] = ((s_b / b_base) - 1.0) * 100.0
+                        # 월별 수익률 시리즈
+                        m_ret = val_series.resample("ME").last().pct_change().dropna() * 100.0
+                        cur_ym = pd.Timestamp(date.today()).to_period("M")
+                        m_ret_cur_month = m_ret[m_ret.index.to_period("M") == cur_ym]
+                        if not m_ret_cur_month.empty:
+                            month_ret_pct: float | None = float(m_ret_cur_month.iloc[-1])
+                        else:
+                            prev_m_last = val_series[val_series.index < pd.Timestamp(date.today().replace(day=1))]
+                            month_ret_pct = (
+                                float((val_series.iloc[-1] / prev_m_last.iloc[-1] - 1.0) * 100.0)
+                                if not prev_m_last.empty and float(prev_m_last.iloc[-1]) > 0
+                                else None
+                            )
 
-                    comp_df = pd.DataFrame(comp_dict).ffill()
-                    st.line_chart(comp_df, height=250, use_container_width=True)
-
-                    st.markdown('<div class="lk-subsec-title">월별 수익률표 (최근 10년, %)</div>', unsafe_allow_html=True)
-                    m_ret = val_series.resample("ME").last().pct_change() * 100.0
-                    m_ret = m_ret.dropna()
-                    years_all = sorted(m_ret.index.year.unique().tolist())
-                    target_years = years_all[-10:] if len(years_all) >= 10 else years_all
-
-                    month_cols = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-                    heat_rows: dict[Any, dict[str, float]] = {}
-                    for y in target_years:
-                        row_d = {m: np.nan for m in month_cols}
-                        sub = m_ret[m_ret.index.year == y]
-                        for dt_i, v_i in sub.items():
-                            row_d[month_cols[dt_i.month - 1]] = round(float(v_i), 1)
-                        heat_rows[str(y)] = row_d
-
-                    heat_df = pd.DataFrame.from_dict(heat_rows, orient="index")[month_cols]
-                    avg_row = {
-                        m: round(float(heat_df[m].mean(skipna=True)), 1) if heat_df[m].notna().any() else np.nan
-                        for m in month_cols
-                    }
-                    heat_df.loc["평균"] = avg_row
-
-                    def _style_heatmap(df_h: pd.DataFrame):
-                        def _cell_css(val: Any) -> str:
-                            if pd.isna(val):
-                                return "color: #64748b; background: transparent;"
-                            v = float(val)
-                            alpha = min(0.55, max(0.10, abs(v) / 10.0))
-                            if v > 0:
-                                return f"background-color: rgba(45, 212, 191, {alpha:.2f}); color: #ecfdf5; font-weight: 700;"
-                            if v < 0:
-                                return f"background-color: rgba(251, 113, 133, {alpha:.2f}); color: #fff1f2; font-weight: 700;"
-                            return "background-color: rgba(148, 163, 184, 0.14); color: #cbd5e1;"
-
-                        styled = df_h.style.map(_cell_css).format("{:+.1f}", na_rep="-")
-                        styled = styled.set_properties(
-                            subset=pd.IndexSlice[["평균"], :],
-                            **{"font-weight": "800", "border-top": "1px solid rgba(245,158,11,0.45)"},
+                        # 올해 수익률(YTD, 전년 말일 대비)
+                        ytd_base = val_series[val_series.index < pd.Timestamp(date.today().year, 1, 1)]
+                        ytd_ret_pct: float | None = (
+                            float((val_series.iloc[-1] / ytd_base.iloc[-1] - 1.0) * 100.0)
+                            if not ytd_base.empty and float(ytd_base.iloc[-1]) > 0
+                            else None
                         )
-                        return styled
 
-                    st.dataframe(_style_heatmap(heat_df), use_container_width=True)
+                        best_m_pct = float(m_ret.max()) if not m_ret.empty else None
+                        worst_m_pct = float(m_ret.min()) if not m_ret.empty else None
+                        ret_1y = _period_ret_pct(val_series, 365)
+                        ret_3y = _period_ret_pct(val_series, 365 * 3)
+                        ret_5y = _period_ret_pct(val_series, 365 * 5)
 
-                    st.markdown('<div class="lk-subsec-title">MDD 추이 (고점 대비 낙폭, %)</div>', unsafe_allow_html=True)
-                    st.area_chart(pd.DataFrame({"MDD(%)": dd_pct}), height=210, use_container_width=True)
+                        def _fmt_kpi(v: float | None) -> tuple[str, str]:
+                            if v is None or np.isnan(v):
+                                return "-", ""
+                            txt = f"{v:+.2f}%"
+                            cls = "lk-pos" if v > 0 else ("lk-neg" if v < 0 else "")
+                            return txt, cls
+
+                        kpi_specs = [
+                            ("연환산 수익률", *_fmt_kpi(cagr_pct)),
+                            ("최대낙폭", *_fmt_kpi(mdd_all_pct)),
+                            ("이번달 수익률", *_fmt_kpi(month_ret_pct)),
+                            ("올해 수익률", *_fmt_kpi(ytd_ret_pct)),
+                            ("월최고 수익률", *_fmt_kpi(best_m_pct)),
+                            ("월최저 수익률", *_fmt_kpi(worst_m_pct)),
+                            ("1년 수익률", *_fmt_kpi(ret_1y)),
+                            ("3년 수익률", *_fmt_kpi(ret_3y)),
+                            ("5년 수익률", *_fmt_kpi(ret_5y)),
+                        ]
+                        cards_html = "".join(
+                            f'<div class="lk-kpi-cell">'
+                            f'<div class="lk-kpi-lbl">{lbl}</div>'
+                            f'<div class="lk-kpi-num {cls}">{txt}</div>'
+                            f'</div>'
+                            for lbl, txt, cls in kpi_specs
+                        )
+                        # 1. 수익률 요약(최상단)
+                        st.markdown('<div class="lk-subsec-title">수익률 요약</div>', unsafe_allow_html=True)
+                        st.markdown(
+                            f'<div class="lk-kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px;">'
+                            f'{cards_html}</div>',
+                            unsafe_allow_html=True,
+                        )
+
+                        # 2. 누적 수익률 차트 + 바로 밑에 분석기간/대조군 한 줄 배치
+                        st.markdown('<div class="lk-subsec-title">포트폴리오 합산 누적 수익률(%) vs 대조군</div>', unsafe_allow_html=True)
+                        ctrl_years = st.session_state.get("reb_ana_years", 5)
+                        ctrl_bench = st.session_state.get("reb_ana_benchmarks", ["S&P 500", "코스피"])
+
+                        cut_ts = pd.Timestamp(date.today() - timedelta(days=365 * int(ctrl_years)))
+                        val_cut = val_series[val_series.index >= cut_ts]
+                        if val_cut.empty:
+                            val_cut = val_series
+
+                        base_v = float(val_cut.iloc[0]) if float(val_cut.iloc[0]) > 0 else 1.0
+                        port_cum_pct = ((val_cut / base_v) - 1.0) * 100.0
+                        dd_pct = ((val_cut / val_cut.cummax()) - 1.0) * 100.0
+
+                        comp_dict: dict[str, pd.Series] = {"포트폴리오": port_cum_pct}
+                        bench_tickers = {
+                            "S&P 500": "^GSPC",
+                            "코스피": "^KS11",
+                        }
+                        for b_label in ctrl_bench:
+                            b_sym = bench_tickers.get(b_label)
+                            if not b_sym:
+                                continue
+                            df_b = load_ohlcv_cached(b_sym, start_dt, end_dt)
+                            if df_b is not None and not df_b.empty and "close" in df_b.columns:
+                                s_b = pd.to_numeric(df_b["close"], errors="coerce").dropna()
+                                s_b.index = pd.to_datetime(s_b.index).tz_localize(None)
+                                s_b = s_b[~s_b.index.duplicated(keep="last")].sort_index()
+                                s_b = s_b.reindex(val_cut.index).ffill()
+                                if not s_b.dropna().empty and float(s_b.dropna().iloc[0]) > 0:
+                                    b_base = float(s_b.dropna().iloc[0])
+                                    comp_dict[b_label] = ((s_b / b_base) - 1.0) * 100.0
+
+                        comp_df = pd.DataFrame(comp_dict).ffill()
+                        st.line_chart(comp_df, height=250, use_container_width=True)
+
+                        c_yr, c_bn = st.columns([1.0, 2.0])
+                        with c_yr:
+                            lookback_years = st.selectbox(
+                                "분석 기간(합산 수익률·MDD)",
+                                options=[1, 3, 5, 10],
+                                index=[1, 3, 5, 10].index(ctrl_years) if ctrl_years in [1, 3, 5, 10] else 2,
+                                format_func=lambda y: f"최근 {y}년",
+                                key="reb_ana_years",
+                            )
+                        with c_bn:
+                            show_benchmarks = st.multiselect(
+                                "누적 수익률 대조군",
+                                options=["S&P 500", "코스피"],
+                                default=[b for b in ctrl_bench if b in ("S&P 500", "코스피")],
+                                key="reb_ana_benchmarks",
+                            )
+
+                        # 3. 월별 수익률표 (최근 10년, %)
+                        st.markdown('<div class="lk-subsec-title">월별 수익률표 (최근 10년, %)</div>', unsafe_allow_html=True)
+                        years_all = sorted(m_ret.index.year.unique().tolist())
+                        target_years = years_all[-10:] if len(years_all) >= 10 else years_all
+
+                        month_cols = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                        heat_rows: dict[Any, dict[str, float]] = {}
+                        for y in target_years:
+                            row_d = {m: np.nan for m in month_cols}
+                            sub = m_ret[m_ret.index.year == y]
+                            for dt_i, v_i in sub.items():
+                                row_d[month_cols[dt_i.month - 1]] = round(float(v_i), 1)
+                            heat_rows[str(y)] = row_d
+
+                        heat_df = pd.DataFrame.from_dict(heat_rows, orient="index")[month_cols]
+                        avg_row = {
+                            m: round(float(heat_df[m].mean(skipna=True)), 1) if heat_df[m].notna().any() else np.nan
+                            for m in month_cols
+                        }
+                        heat_df.loc["평균"] = avg_row
+
+                        def _style_heatmap(df_h: pd.DataFrame):
+                            def _cell_css(val: Any) -> str:
+                                if pd.isna(val):
+                                    return "color: #64748b; background: transparent;"
+                                v = float(val)
+                                alpha = min(0.55, max(0.10, abs(v) / 10.0))
+                                if v > 0:
+                                    return f"background-color: rgba(45, 212, 191, {alpha:.2f}); color: #ecfdf5; font-weight: 700;"
+                                if v < 0:
+                                    return f"background-color: rgba(251, 113, 133, {alpha:.2f}); color: #fff1f2; font-weight: 700;"
+                                return "background-color: rgba(148, 163, 184, 0.14); color: #cbd5e1;"
+
+                            styled = df_h.style.map(_cell_css).format("{:+.1f}", na_rep="-")
+                            styled = styled.set_properties(
+                                subset=pd.IndexSlice[["평균"], :],
+                                **{"font-weight": "800", "border-top": "1px solid rgba(245,158,11,0.45)"},
+                            )
+                            return styled
+
+                        st.dataframe(_style_heatmap(heat_df), use_container_width=True)
+
+                        # 4. MDD 추이
+                        st.markdown('<div class="lk-subsec-title">MDD 추이 (고점 대비 낙폭, %)</div>', unsafe_allow_html=True)
+                        st.area_chart(pd.DataFrame({"MDD(%)": dd_pct}), height=210, use_container_width=True)
 
     st.stop()
