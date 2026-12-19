@@ -288,7 +288,7 @@ st.markdown(
     }
     .lk-kpi-grid {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(5, 1fr);
         gap: 10px;
     }
     .lk-kpi-cell {
@@ -818,6 +818,101 @@ def render_lk_line_chart(
     except Exception as e:
         st.caption(f"Plotly 폴백 사용 중: {e}")
         st.line_chart(work, height=height, use_container_width=True)
+
+def load_index_trend_series(index_key: str, start_str: str, end_str: str) -> tuple[str, pd.Series]:
+    meta = next((item for item in INDEX_UNIVERSE if item["key"] == index_key), INDEX_UNIVERSE[0])
+    df_idx = load_ohlcv_cached(meta["yf_ticker"], start_str, end_str)
+    if df_idx is None or df_idx.empty or "close" not in df_idx.columns:
+        return meta["label"], pd.Series(dtype=float)
+    s_close = pd.to_numeric(df_idx["close"], errors="coerce").dropna().astype(float)
+    s_close.index = pd.to_datetime(s_close.index)
+    s_close = s_close[~s_close.index.duplicated(keep="last")].sort_index()
+    return meta["label"], s_close
+
+
+def render_index_trend_regime_chart(
+    index_label: str,
+    close_series: pd.Series,
+    height: int = 300,
+    key: str | None = None,
+) -> None:
+    if close_series is None or len(close_series) == 0:
+        st.info("추세 구분 차트를 그릴 지수 데이터가 없습니다.")
+        return
+
+    s = pd.Series(close_series).dropna().copy()
+    s.index = pd.to_datetime(s.index)
+    s = s[~s.index.duplicated(keep="last")].sort_index().astype(float)
+    if s.empty:
+        st.info("추세 구분 차트를 그릴 지수 데이터가 없습니다.")
+        return
+
+    ma20 = s.rolling(20, min_periods=20).mean()
+    ma60 = s.rolling(60, min_periods=60).mean()
+    ma120 = s.rolling(120, min_periods=120).mean()
+
+    valid = ma20.notna() & ma60.notna() & ma120.notna()
+    regime = pd.Series("보합추세", index=s.index)
+    regime[valid & (ma20 > ma60) & (ma60 > ma120)] = "상승추세"
+    regime[valid & (ma20 < ma60) & (ma60 < ma120)] = "하락추세"
+
+    cur_regime = str(regime.iloc[-1])
+    badge_styles = {
+        "상승추세": ("#2dd4bf", "rgba(45,212,191,0.14)", "rgba(45,212,191,0.45)"),
+        "하락추세": ("#fb7185", "rgba(251,113,133,0.14)", "rgba(251,113,133,0.45)"),
+        "보합추세": ("#fbbf24", "rgba(245,158,11,0.15)", "rgba(245,158,11,0.48)"),
+    }
+    fg, bg, bd = badge_styles.get(cur_regime, badge_styles["보합추세"])
+
+    st.markdown(
+        f'<div class="lk-subsec-title" style="display:flex;align-items:center;gap:8px;">'
+        f'<span>{index_label} 추세 구분 (MA20 / MA60 / MA120)</span>'
+        f'<span style="padding:2px 9px;border-radius:999px;font-size:0.72rem;font-weight:700;'
+        f'color:{fg};background:{bg};border:1px solid {bd};">{cur_regime}</span>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    try:
+        import plotly.graph_objects as go
+
+        fig = go.Figure()
+        spans: list[tuple[pd.Timestamp, pd.Timestamp, str]] = []
+        seg_start, seg_state = s.index[0], str(regime.iloc[0])
+        for dt_i, st_i in zip(s.index[1:], regime.iloc[1:]):
+            if str(st_i) != seg_state:
+                spans.append((seg_start, dt_i, seg_state))
+                seg_start, seg_state = dt_i, str(st_i)
+        spans.append((seg_start, s.index[-1], seg_state))
+
+        band_colors = {
+            "상승추세": "rgba(45, 212, 191, 0.11)",
+            "하락추세": "rgba(251, 113, 133, 0.11)",
+            "보합추세": "rgba(245, 158, 11, 0.06)",
+        }
+        for x0, x1, st_name in spans:
+            fig.add_vrect(x0=x0, x1=x1, fillcolor=band_colors.get(st_name, "rgba(148,163,184,0.05)"), layer="below", line_width=0)
+
+        fig.add_trace(go.Scatter(x=s.index, y=s, name=f"{index_label} 종가", mode="lines", line=dict(width=2.2, color="#f8fafc")))
+        fig.add_trace(go.Scatter(x=s.index, y=ma20, name="MA20", mode="lines", line=dict(width=1.6, color="#2dd4bf")))
+        fig.add_trace(go.Scatter(x=s.index, y=ma60, name="MA60", mode="lines", line=dict(width=1.6, color="#fbbf24")))
+        fig.add_trace(go.Scatter(x=s.index, y=ma120, name="MA120", mode="lines", line=dict(width=1.8, color="#38bdf8", dash="dot")))
+
+        fig.update_layout(
+            template="plotly_dark",
+            height=height,
+            margin=dict(l=8, r=8, t=10, b=8),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(17, 22, 34, 0.55)",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+            xaxis=dict(showgrid=False, color="#94a3b8"),
+            yaxis=dict(gridcolor="rgba(148,163,184,0.12)", color="#94a3b8"),
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=key)
+    except Exception as e:
+        st.caption(f"Plotly 폴백 사용 중: {e}")
+        st.line_chart(pd.DataFrame({index_label: s, "MA20": ma20, "MA60": ma60, "MA120": ma120}), height=height, use_container_width=True)
 
 
 def compute_kc_series(df: pd.DataFrame, ema_p: int = 20, atr_p: int = 20, mult: float = 2.5) -> tuple[pd.Series, pd.Series, pd.Series]:
@@ -2437,6 +2532,20 @@ if active_tab == "지수분석":
         peak_px = float(s_c.max())
         from_high = float((last_px / peak_px - 1.0) * 100.0) if peak_px > 0 else None
 
+        ma20_last = float(s_c.rolling(20, min_periods=20).mean().iloc[-1]) if len(s_c) >= 20 else np.nan
+        ma60_last = float(s_c.rolling(60, min_periods=60).mean().iloc[-1]) if len(s_c) >= 60 else np.nan
+        ma120_last = float(s_c.rolling(120, min_periods=120).mean().iloc[-1]) if len(s_c) >= 120 else np.nan
+
+        if not (np.isnan(ma20_last) or np.isnan(ma60_last) or np.isnan(ma120_last)):
+            if ma20_last > ma60_last > ma120_last:
+                trend_lbl = "상승"
+            elif ma20_last < ma60_last < ma120_last:
+                trend_lbl = "하락"
+            else:
+                trend_lbl = "보합"
+        else:
+            trend_lbl = "보합"
+
         summary_rows.append({
             "지수": label,
             "종가": f"{last_px:,.2f}",
@@ -2444,15 +2553,23 @@ if active_tab == "지수분석":
             "6개월": ret_6m,
             "YTD": ret_ytd,
             "고점대비": from_high,
+            "추세": trend_lbl,
         })
 
     with left_idx:
+        trend_cls_map = {
+            "상승": "lk-idx-pos",
+            "하락": "lk-idx-neg",
+            "보합": "lk-idx-flat",
+        }
         rows_html = []
         for r in summary_rows:
             w_txt, w_cls = _fmt_cls(r["주간"])
             m6_txt, m6_cls = _fmt_cls(r["6개월"])
             y_txt, y_cls = _fmt_cls(r["YTD"])
             h_txt, h_cls = _fmt_cls(r["고점대비"])
+            t_txt = str(r.get("추세", "보합"))
+            t_cls = trend_cls_map.get(t_txt, "lk-idx-flat")
             rows_html.append(
                 f"<tr>"
                 f"<td>{r['지수']}</td>"
@@ -2461,6 +2578,7 @@ if active_tab == "지수분석":
                 f"<td class='{m6_cls}'>{m6_txt}</td>"
                 f"<td class='{y_cls}'>{y_txt}</td>"
                 f"<td class='{h_cls}'>{h_txt}</td>"
+                f"<td class='{t_cls}'>{t_txt}</td>"
                 f"</tr>"
             )
         tbl_html = (
@@ -2468,11 +2586,16 @@ if active_tab == "지수분석":
             '<div class="lk-idx-sticky-title"><span>주요 지수 현황</span><span class="lk-chart-sub">기준일 '
             f'{ref_today.strftime("%m.%d")}</span></div>'
             '<table class="lk-idx-mini-tbl">'
-            '<thead><tr><th>지수</th><th>종가</th><th>주간</th><th>6개월</th><th>YTD</th><th>고점대비</th></tr></thead>'
+            '<thead><tr><th>지수</th><th>종가</th><th>주간</th><th>6개월</th><th>YTD</th><th>고점대비</th><th>추세</th></tr></thead>'
             f'<tbody>{"".join(rows_html)}</tbody>'
             '</table></div>'
         )
         st.markdown(tbl_html, unsafe_allow_html=True)
+
+        st.markdown(
+            '<div class="lk-footnote">추세 기준: MA20 &gt; MA60 &gt; MA120 상승 · MA20 &lt; MA60 &lt; MA120 하락 · 그 외 보합</div>',
+            unsafe_allow_html=True,
+        )
 
     with main_idx:
         with st.expander("지수 흐름 차트", expanded=True):
@@ -2575,6 +2698,143 @@ if active_tab == "지수분석":
                     except Exception as e:
                         st.caption(f"Plotly 폴백 사용 중: {e}")
                         st.line_chart(plot_df, height=520, use_container_width=True)
+
+        with st.expander("상승/하락 추세 구분 차트 (MA20 / MA60 / MA120)", expanded=True):
+            st.caption("단일 지수 + 20/60/120일 이평선 · 3개 정배열=상승추세, 3개 역배열=하락추세, 그 외=보합추세")
+
+            if not series_map:
+                st.warning("추세 구분 차트를 그릴 지수 시세 데이터가 없습니다.")
+            else:
+                trend_labels = list(series_map.keys())
+                default_t_idx = trend_labels.index("코스피") if "코스피" in trend_labels else 0
+                c_t_sel, c_t_rng = st.columns([1.4, 2.6])
+                with c_t_sel:
+                    sel_trend_lbl = st.selectbox(
+                        "추세 구분 지수",
+                        options=trend_labels,
+                        index=default_t_idx,
+                        label_visibility="collapsed",
+                        key="idx_trend_regime_pick",
+                    )
+                with c_t_rng:
+                    t_rng_choice = st.radio(
+                        "추세 조회 기간",
+                        options=["6M", "1Y", "3Y", "ALL"],
+                        index=2,
+                        horizontal=True,
+                        label_visibility="collapsed",
+                        key="idx_trend_regime_range",
+                    )
+
+                s_raw = series_map[sel_trend_lbl].dropna().sort_index()
+                t_days_map = {"6M": 183, "1Y": 365, "3Y": 1095}
+                if t_rng_choice == "ALL":
+                    s_view = s_raw[s_raw.index >= pd.Timestamp(idx_start)]
+                else:
+                    s_view = s_raw[s_raw.index >= ref_today - timedelta(days=t_days_map[t_rng_choice])]
+                if s_view.empty:
+                    s_view = s_raw
+
+                ma20 = s_view.rolling(20, min_periods=20).mean()
+                ma60 = s_view.rolling(60, min_periods=60).mean()
+                ma120 = s_view.rolling(120, min_periods=120).mean()
+
+                valid_ma = ma20.notna() & ma60.notna() & ma120.notna()
+                regime_s = pd.Series("보합추세", index=s_view.index)
+                regime_s[valid_ma & (ma20 > ma60) & (ma60 > ma120)] = "상승추세"
+                regime_s[valid_ma & (ma20 < ma60) & (ma60 < ma120)] = "하락추세"
+
+                cur_regime = str(regime_s.iloc[-1])
+                if cur_regime == "상승추세":
+                    b_fg, b_bg, b_bd = "#10b981", "rgba(16,185,129,0.16)", "rgba(16,185,129,0.5)"
+                elif cur_regime == "하락추세":
+                    b_fg, b_bg, b_bd = "#fb7185", "rgba(251,113,133,0.14)", "rgba(251,113,133,0.45)"
+                else:
+                    b_fg, b_bg, b_bd = "#fbbf24", "rgba(245,158,11,0.15)", "rgba(245,158,11,0.48)"
+
+                st.markdown(
+                    f'<div class="lk-subsec-title" style="display:flex;align-items:center;gap:8px;">'
+                    f'<span>{sel_trend_lbl}</span>'
+                    f'<span style="padding:2px 9px;border-radius:999px;font-size:0.72rem;font-weight:700;'
+                    f'color:{b_fg};background:{b_bg};border:1px solid {b_bd};">{cur_regime}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+                try:
+                    import plotly.graph_objects as go
+
+                    spans: list[tuple[pd.Timestamp, pd.Timestamp, str]] = []
+                    seg_start = s_view.index[0]
+                    seg_state = str(regime_s.iloc[0])
+                    for dt_i, st_i in zip(s_view.index[1:], regime_s.iloc[1:]):
+                        st_str = str(st_i)
+                        if st_str != seg_state:
+                            spans.append((seg_start, dt_i, seg_state))
+                            seg_start = dt_i
+                            seg_state = st_str
+                    spans.append((seg_start, s_view.index[-1], seg_state))
+
+                    band_colors = {
+                        "상승추세": "rgba(16, 185, 129, 0.12)",
+                        "하락추세": "rgba(251, 113, 133, 0.12)",
+                        "보합추세": "rgba(245, 158, 11, 0.06)",
+                    }
+
+                    fig_t = go.Figure()
+                    for x0, x1, st_name in spans:
+                        fig_t.add_vrect(
+                            x0=x0, x1=x1,
+                            fillcolor=band_colors.get(st_name, "rgba(148,163,184,0.05)"),
+                            layer="below", line_width=0,
+                        )
+                    fig_t.add_trace(
+                        go.Scatter(
+                            x=s_view.index, y=s_view, name=f"{sel_trend_lbl} 종가",
+                            mode="lines", line=dict(width=3.0, color="#10b981"),
+                            hovertemplate="%{x|%Y-%m-%d}<br>종가: %{y:,.2f}<extra></extra>",
+                        )
+                    )
+                    fig_t.add_trace(
+                        go.Scatter(
+                            x=s_view.index, y=ma20, name="MA20",
+                            mode="lines", line=dict(width=2.2, color="#fbbf24"),
+                            hovertemplate="%{x|%Y-%m-%d}<br>MA20: %{y:,.2f}<extra></extra>",
+                        )
+                    )
+                    fig_t.add_trace(
+                        go.Scatter(
+                            x=s_view.index, y=ma60, name="MA60",
+                            mode="lines", line=dict(width=2.2, color="#38bdf8"),
+                            hovertemplate="%{x|%Y-%m-%d}<br>MA60: %{y:,.2f}<extra></extra>",
+                        )
+                    )
+                    fig_t.add_trace(
+                        go.Scatter(
+                            x=s_view.index, y=ma120, name="MA120",
+                            mode="lines", line=dict(width=2.4, color="#f43f5e", dash="dash"),
+                            hovertemplate="%{x|%Y-%m-%d}<br>MA120: %{y:,.2f}<extra></extra>",
+                        )
+                    )
+                    fig_t.update_layout(
+                        template="plotly_dark",
+                        height=500,
+                        margin=dict(l=8, r=8, t=12, b=8),
+                        paper_bgcolor="rgba(0,0,0,0)",
+                        plot_bgcolor="rgba(17, 22, 34, 0.55)",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                        xaxis=dict(showgrid=False, color="#94a3b8"),
+                        yaxis=dict(gridcolor="rgba(148,163,184,0.12)", color="#94a3b8"),
+                        hovermode="x unified",
+                    )
+                    st.plotly_chart(fig_t, use_container_width=True, config={"displayModeBar": False}, key="idx_trend_regime_chart")
+                except Exception as e:
+                    st.caption(f"Plotly 폴백 사용 중: {e}")
+                    st.line_chart(
+                        pd.DataFrame({sel_trend_lbl: s_view, "MA20": ma20, "MA60": ma60, "MA120": ma120}),
+                        height=500,
+                        use_container_width=True,
+                    )
 
     st.stop()
 
