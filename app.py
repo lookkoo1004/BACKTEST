@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+import importlib
 import json
 import os
 import re
@@ -14,8 +15,24 @@ except Exception:
 
 try:
     import backend as _ext_backend
+    _ext_backend = importlib.reload(_ext_backend)
 except Exception:
     _ext_backend = None
+
+def _get_backend_attr(name: str, default: Any = None) -> Any:
+    if _ext_backend is not None and hasattr(_ext_backend, name):
+        return getattr(_ext_backend, name)
+    return default
+
+BT_EVAL_SINGLE_RULE = _get_backend_attr("eval_single_rule")
+BT_COMBINE_RULES = _get_backend_attr("combine_rules")
+BT_RUN_BACKTEST_MULTI = _get_backend_attr("run_backtest_multi")
+BT_COMPUTE_MA = _get_backend_attr("compute_ma")
+BT_COMPUTE_RSI = _get_backend_attr("compute_rsi")
+BT_COMPUTE_TD_SETUP = _get_backend_attr("compute_td_setup")
+BT_COMPUTE_KC = _get_backend_attr("compute_kc")
+BT_COMPUTE_ENV = _get_backend_attr("compute_env")
+BT_COMPUTE_CCI = _get_backend_attr("compute_cci")
 
 
 # ==========================================================
@@ -507,106 +524,43 @@ DEFAULT_STOCK_UNIVERSE: list[tuple[str, str, str]] = [
 ]
 
 SECTOR_MAP: dict[str, str] = {
-    # 반도체
-    "005930": "반도체",
-    "000660": "반도체",
-    "000990": "반도체",
-    "042700": "반도체",
-    "489790": "반도체",
-    "009150": "반도체",
-    "095340": "반도체",
-    "058470": "반도체",
-    "090460": "반도체",
-    "036930": "반도체",
-    "036920": "반도체",
-    # 바이오·제약
-    "0126Z0": "바이오·제약",
-    "207940": "바이오·제약",
-    "068270": "바이오·제약",
-    "196170": "바이오·제약",
-    "000170": "바이오·제약",
-    "326030": "바이오·제약",
-    "000100": "바이오·제약",
-    "298380": "바이오·제약",
-    "058650": "바이오·제약",
-    "141080": "바이오·제약",
-    "347850": "바이오·제약",
-    "950160": "바이오·제약",
-    "302440": "바이오·제약",
-    "000230": "바이오·제약",
-    # 원전·전력·에너지
-    "015760": "원전·전력·에너지",
-    "034020": "원전·전력·에너지",
-    "052690": "원전·전력·에너지",
-    "336260": "원전·전력·에너지",
-    "456040": "원전·전력·에너지",
-    "009830": "원전·전력·에너지",
-    "245620": "원전·전력·에너지",
-    "267260": "원전·전력·에너지",
-    "298040": "원전·전력·에너지",
-    "010120": "원전·전력·에너지",
-    "001440": "원전·전력·에너지",
-    "062040": "원전·전력·에너지",
+    "005930": "반도체", "000660": "반도체", "000990": "반도체", "042700": "반도체",
+    "489790": "반도체", "009150": "반도체", "095340": "반도체", "058470": "반도체",
+    "090460": "반도체", "036930": "반도체", "036920": "반도체",
+    "0126Z0": "바이오·제약", "207940": "바이오·제약", "068270": "바이오·제약",
+    "196170": "바이오·제약", "000170": "바이오·제약", "326030": "바이오·제약",
+    "000100": "바이오·제약", "298380": "바이오·제약", "058650": "바이오·제약",
+    "141080": "바이오·제약", "347850": "바이오·제약", "950160": "바이오·제약",
+    "302440": "바이오·제약", "000230": "바이오·제약",
+    "015760": "원전·전력·에너지", "034020": "원전·전력·에너지", "052690": "원전·전력·에너지",
+    "336260": "원전·전력·에너지", "456040": "원전·전력·에너지", "009830": "원전·전력·에너지",
+    "245620": "원전·전력·에너지", "267260": "원전·전력·에너지", "298040": "원전·전력·에너지",
+    "010120": "원전·전력·에너지", "001440": "원전·전력·에너지", "062040": "원전·전력·에너지",
     "115820": "원전·전력·에너지",
-    # 2차전지·소재
-    "373220": "2차전지·소재",
-    "051910": "2차전지·소재",
-    "096770": "2차전지·소재",
-    "005490": "2차전지·소재",
-    "003670": "2차전지·소재",
-    "247540": "2차전지·소재",
-    "086520": "2차전지·소재",
-    "457190": "2차전지·소재",
-    "006400": "2차전지·소재",
-    "010130": "2차전지·소재",
-    "066970": "2차전지·소재",
-    # 건설·로봇·모빌리티·기타
-    "028050": "건설·로봇·모빌리티·기타",
-    "047050": "건설·로봇·모빌리티·기타",
-    "000720": "건설·로봇·모빌리티·기타",
-    "028260": "건설·로봇·모빌리티·기타",
-    "047040": "건설·로봇·모빌리티·기타",
-    "277810": "건설·로봇·모빌리티·기타",
-    "066570": "건설·로봇·모빌리티·기타",
-    "208340": "건설·로봇·모빌리티·기타",
-    "454910": "건설·로봇·모빌리티·기타",
-    "076110": "건설·로봇·모빌리티·기타",
-    "466100": "건설·로봇·모빌리티·기타",
-    "022100": "건설·로봇·모빌리티·기타",
-    "005380": "건설·로봇·모빌리티·기타",
-    "307950": "건설·로봇·모빌리티·기타",
-    "012800": "건설·로봇·모빌리티·기타",
-    "090430": "건설·로봇·모빌리티·기타",
-    "278470": "건설·로봇·모빌리티·기타",
-    "214450": "건설·로봇·모빌리티·기타",
-    # 조선·방산
-    "010140": "조선·방산",
-    "042660": "조선·방산",
-    "329180": "조선·방산",
-    "009540": "조선·방산",
-    "082740": "조선·방산",
-    "071970": "조선·방산",
-    "443060": "조선·방산",
-    "012450": "조선·방산",
-    "272210": "조선·방산",
-    "064350": "조선·방산",
-    "079550": "조선·방산",
-    "047810": "조선·방산",
-    # 플랫폼·식품·지주·금융
-    "035420": "플랫폼·식품·지주·금융",
-    "035720": "플랫폼·식품·지주·금융",
-    "003230": "플랫폼·식품·지주·금융",
-    "402340": "플랫폼·식품·지주·금융",
-    "267250": "플랫폼·식품·지주·금융",
-    "000150": "플랫폼·식품·지주·금융",
-    "000880": "플랫폼·식품·지주·금융",
-    "003550": "플랫폼·식품·지주·금융",
-    "000810": "플랫폼·식품·지주·금융",
-    "005830": "플랫폼·식품·지주·금융",
-    "105560": "플랫폼·식품·지주·금융",
-    "024110": "플랫폼·식품·지주·금융",
-    "316140": "플랫폼·식품·지주·금융",
-    "086790": "플랫폼·식품·지주·금융",
+    "373220": "2차전지·소재", "051910": "2차전지·소재", "096770": "2차전지·소재",
+    "005490": "2차전지·소재", "003670": "2차전지·소재", "247540": "2차전지·소재",
+    "086520": "2차전지·소재", "457190": "2차전지·소재", "006400": "2차전지·소재",
+    "010130": "2차전지·소재", "066970": "2차전지·소재",
+    "028050": "건설·로봇·모빌리티·기타", "047050": "건설·로봇·모빌리티·기타",
+    "000720": "건설·로봇·모빌리티·기타", "028260": "건설·로봇·모빌리티·기타",
+    "047040": "건설·로봇·모빌리티·기타", "277810": "건설·로봇·모빌리티·기타",
+    "066570": "건설·로봇·모빌리티·기타", "208340": "건설·로봇·모빌리티·기타",
+    "454910": "건설·로봇·모빌리티·기타", "076110": "건설·로봇·모빌리티·기타",
+    "466100": "건설·로봇·모빌리티·기타", "022100": "건설·로봇·모빌리티·기타",
+    "005380": "건설·로봇·모빌리티·기타", "307950": "건설·로봇·모빌리티·기타",
+    "012800": "건설·로봇·모빌리티·기타", "090430": "건설·로봇·모빌리티·기타",
+    "278470": "건설·로봇·모빌리티·기타", "214450": "건설·로봇·모빌리티·기타",
+    "010140": "조선·방산", "042660": "조선·방산", "329180": "조선·방산",
+    "009540": "조선·방산", "082740": "조선·방산", "071970": "조선·방산",
+    "443060": "조선·방산", "012450": "조선·방산", "272210": "조선·방산",
+    "064350": "조선·방산", "079550": "조선·방산", "047810": "조선·방산",
+    "035420": "플랫폼·식품·지주·금융", "035720": "플랫폼·식품·지주·금융",
+    "003230": "플랫폼·식품·지주·금융", "402340": "플랫폼·식품·지주·금융",
+    "267250": "플랫폼·식품·지주·금융", "000150": "플랫폼·식품·지주·금융",
+    "000880": "플랫폼·식품·지주·금융", "003550": "플랫폼·식품·지주·금융",
+    "000810": "플랫폼·식품·지주·금융", "005830": "플랫폼·식품·지주·금융",
+    "105560": "플랫폼·식품·지주·금융", "024110": "플랫폼·식품·지주·금융",
+    "316140": "플랫폼·식품·지주·금융", "086790": "플랫폼·식품·지주·금융",
     "055550": "플랫폼·식품·지주·금융",
 }
 
@@ -627,30 +581,11 @@ INDEX_UNIVERSE = [
 ]
 
 ALLOC_ETF_CATALOG = {
-    "주식": [
-        ("SPY", "SPY · S&P 500 ETF"),
-        ("QQQ", "QQQ · Nasdaq 100 ETF"),
-        ("IWM", "IWM · Russell 2000 ETF"),
-        ("069500", "069500 · KODEX 200"),
-    ],
-    "채권": [
-        ("IEF", "IEF · 7-10Y Treasury ETF"),
-        ("TLT", "TLT · 20Y+ Treasury ETF"),
-        ("SHY", "SHY · 1-3Y Treasury ETF"),
-        ("BND", "BND · Total Bond ETF"),
-    ],
-    "대체자산": [
-        ("GLD", "GLD · Gold ETF"),
-        ("SLV", "SLV · Silver ETF"),
-        ("USO", "USO · Crude Oil ETF"),
-        ("BTC-USD", "BTC-USD · Bitcoin"),
-    ],
+    "주식": [("SPY", "SPY · S&P 500 ETF"), ("QQQ", "QQQ · Nasdaq 100 ETF"), ("IWM", "IWM · Russell 2000 ETF"), ("069500", "069500 · KODEX 200")],
+    "채권": [("IEF", "IEF · 7-10Y Treasury ETF"), ("TLT", "TLT · 20Y+ Treasury ETF"), ("SHY", "SHY · 1-3Y Treasury ETF"), ("BND", "BND · Total Bond ETF")],
+    "대체자산": [("GLD", "GLD · Gold ETF"), ("SLV", "SLV · Silver ETF"), ("USO", "USO · Crude Oil ETF"), ("BTC-USD", "BTC-USD · Bitcoin")],
 }
-ALLOC_ETF_INFO = {
-    ticker: (label, cat)
-    for cat, items in ALLOC_ETF_CATALOG.items()
-    for ticker, label in items
-}
+ALLOC_ETF_INFO = {ticker: (label, cat) for cat, items in ALLOC_ETF_CATALOG.items() for ticker, label in items}
 
 
 def _to_yf_symbol(ticker: str) -> str:
@@ -683,10 +618,7 @@ def _synthetic_ohlcv(ticker: str, start_str: str, end_str: str) -> pd.DataFrame:
     high = np.maximum(open_p, close) * (1.0 + rng.uniform(0.001, 0.015, size=len(idx)))
     low = np.minimum(open_p, close) * (1.0 - rng.uniform(0.001, 0.015, size=len(idx)))
     vol = rng.integers(500_000, 15_000_000, size=len(idx))
-    return pd.DataFrame(
-        {"open": open_p, "high": high, "low": low, "close": close, "volume": vol},
-        index=idx,
-    )
+    return pd.DataFrame({"open": open_p, "high": high, "low": low, "close": close, "volume": vol}, index=idx)
 
 
 def builtin_fetch_ohlcv(ticker: str, start_str: str, end_str: str) -> pd.DataFrame:
@@ -701,7 +633,6 @@ def builtin_fetch_ohlcv(ticker: str, start_str: str, end_str: str) -> pd.DataFra
                     return work.sort_index()
         except Exception:
             pass
-
     if yf is not None:
         try:
             sym = _to_yf_symbol(ticker)
@@ -716,7 +647,6 @@ def builtin_fetch_ohlcv(ticker: str, start_str: str, end_str: str) -> pd.DataFra
                     return df_y[["open", "high", "low", "close", "volume"]].dropna().sort_index()
         except Exception:
             pass
-
     return _synthetic_ohlcv(ticker, start_str, end_str)
 
 
@@ -761,63 +691,43 @@ def builtin_save_strategies(data: dict[str, Any]) -> None:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
-def render_lk_line_chart(
-    df_lines: pd.DataFrame,
-    height: int = 420,
-    yaxis_suffix: str = "%",
-    fill_zero: bool = False,
-    key: str | None = None,
-) -> None:
+
+
+def render_lk_line_chart(df_lines: pd.DataFrame, height: int = 420, yaxis_suffix: str = "%", fill_zero: bool = False, key: str | None = None) -> None:
     if df_lines is None or df_lines.empty:
         st.info("표시할 차트 데이터가 없습니다.")
         return
-
     work = df_lines.copy()
     work.index = pd.to_datetime(work.index)
     work = work.sort_index().ffill()
-
     try:
         import plotly.graph_objects as go
-
         palette = ["#38bdf8", "#2dd4bf", "#fbbf24", "#fb7185", "#a78bfa", "#34d399"]
         fig = go.Figure()
-
         for i, col in enumerate(work.columns):
             color = palette[i % len(palette)]
             trace_kwargs: dict[str, Any] = dict(
-                x=work.index,
-                y=work[col],
-                name=str(col),
-                mode="lines",
+                x=work.index, y=work[col], name=str(col), mode="lines",
                 line=dict(width=2.2, color=color),
-                hovertemplate="%{x|%Y-%m-%d}<br>%{fullData.name}: %{y:+.2f}"
-                + (yaxis_suffix if yaxis_suffix else "")
-                + "<extra></extra>",
+                hovertemplate="%{x|%Y-%m-%d}<br>%{fullData.name}: %{y:+.2f}" + (yaxis_suffix if yaxis_suffix else "") + "<extra></extra>",
             )
             if fill_zero and i == 0:
                 trace_kwargs["fill"] = "tozeroy"
                 trace_kwargs["fillcolor"] = "rgba(56, 189, 248, 0.16)"
             fig.add_trace(go.Scatter(**trace_kwargs))
-
         fig.update_layout(
-            template="plotly_dark",
-            height=height,
-            margin=dict(l=8, r=8, t=12, b=8),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(17, 22, 34, 0.55)",
+            template="plotly_dark", height=height, margin=dict(l=8, r=8, t=12, b=8),
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(17, 22, 34, 0.55)",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
             xaxis=dict(showgrid=False, color="#94a3b8"),
-            yaxis=dict(
-                gridcolor="rgba(148,163,184,0.12)",
-                color="#94a3b8",
-                ticksuffix=yaxis_suffix,
-            ),
+            yaxis=dict(gridcolor="rgba(148,163,184,0.12)", color="#94a3b8", ticksuffix=yaxis_suffix),
             hovermode="x unified",
         )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=key)
     except Exception as e:
         st.caption(f"Plotly 폴백 사용 중: {e}")
         st.line_chart(work, height=height, use_container_width=True)
+
 
 def load_index_trend_series(index_key: str, start_str: str, end_str: str) -> tuple[str, pd.Series]:
     meta = next((item for item in INDEX_UNIVERSE if item["key"] == index_key), INDEX_UNIVERSE[0])
@@ -830,32 +740,151 @@ def load_index_trend_series(index_key: str, start_str: str, end_str: str) -> tup
     return meta["label"], s_close
 
 
-def render_index_trend_regime_chart(
-    index_label: str,
-    close_series: pd.Series,
-    height: int = 300,
-    key: str | None = None,
-) -> None:
+@st.cache_data(ttl=60 * 60 * 12)
+def _load_fred_raw(series_id: str) -> pd.Series:
+    import io
+    import requests
+    sid = str(series_id).strip().upper()
+    errors: list[str] = []
+    urls = [f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"]
+    headers = {"User-Agent": "Mozilla/5.0", "Accept": "text/csv,*/*;q=0.8"}
+    for url in urls:
+        try:
+            resp = requests.get(url, headers=headers, timeout=10)
+            resp.raise_for_status()
+            df_m = pd.read_csv(io.StringIO(resp.text))
+            if df_m.shape[1] >= 2:
+                vals = pd.to_numeric(df_m.iloc[:, 1], errors="coerce")
+                idx = pd.to_datetime(df_m.iloc[:, 0], errors="coerce")
+                s = pd.Series(vals.values, index=idx).dropna()
+                s = s[~s.index.duplicated(keep="last")].sort_index()
+                if not s.empty:
+                    return s
+        except Exception as e:
+            errors.append(f"FRED:{type(e).__name__}:{e}")
+    yf_tk = {"FEDFUNDS": "^IRX", "T10Y2Y": None}.get(sid)
+    if yf_tk and yf is not None:
+        try:
+            df_y = yf.download(yf_tk, period="5y", interval="1mo", progress=False, auto_adjust=True, threads=False)
+            if df_y is not None and not df_y.empty:
+                c_col = "Close" if "Close" in df_y.columns else df_y.columns[0]
+                s = pd.to_numeric(df_y[c_col], errors="coerce").dropna()
+                s.index = pd.to_datetime(s.index).tz_localize(None)
+                s = s[~s.index.duplicated(keep="last")].sort_index()
+                if not s.empty:
+                    return s
+        except Exception as e:
+            errors.append(f"YF:{type(e).__name__}:{e}")
+    for path in (f"us_macro_{sid}.csv", "us_macro_fallback.csv"):
+        if os.path.exists(path):
+            try:
+                df_fb = pd.read_csv(path)
+                date_col = "date" if "date" in df_fb.columns else df_fb.columns[0]
+                val_col = sid if sid in df_fb.columns else df_fb.columns[1]
+                vals = pd.to_numeric(df_fb[val_col], errors="coerce")
+                idx = pd.to_datetime(df_fb[date_col], errors="coerce")
+                s = pd.Series(vals.values, index=idx).dropna()
+                s = s[~s.index.duplicated(keep="last")].sort_index()
+                if not s.empty:
+                    return s
+            except Exception as e:
+                errors.append(f"CSV:{e}")
+    raise RuntimeError(f"{sid} 조회 실패 -> " + " | ".join(errors[:2]))
+
+
+def _snap_at_months_ago(s: pd.Series, ref_dt: pd.Timestamp, months_back: int) -> float | None:
+    if s is None or s.empty:
+        return None
+    target = ref_dt - pd.DateOffset(months=months_back)
+    sub = s[s.index <= target]
+    return float(sub.iloc[-1]) if not sub.empty else None
+
+
+@st.cache_data(ttl=60 * 60 * 12)
+def build_us_macro_matrix(neutral_rate: float = 2.50) -> tuple[pd.DataFrame, str]:
+    try:
+        ffr = _load_fred_raw("FEDFUNDS")
+        cpi_raw = _load_fred_raw("CPIAUCSL")
+        ppi_raw = _load_fred_raw("PPIACO")
+        unrate = _load_fred_raw("UNRATE")
+        hpi_raw = _load_fred_raw("CSUSHPINSA")
+        t10y2y = _load_fred_raw("T10Y2Y")
+        loans = _load_fred_raw("TOTLL")
+        deposits = _load_fred_raw("DPSACBW027SBOG")
+    except Exception as e:
+        return pd.DataFrame(), f"FRED 조회 실패: {e}"
+    cpi_yoy = cpi_raw.pct_change(12) * 100.0
+    ppi_yoy = ppi_raw.pct_change(12) * 100.0
+    hpi_yoy = hpi_raw.pct_change(12) * 100.0
+    aligned_cp = pd.concat({"cpi": cpi_yoy, "ppi": ppi_yoy}, axis=1).dropna()
+    margin_s = aligned_cp["cpi"] - aligned_cp["ppi"]
+    aligned_ld = pd.concat({"loans": loans, "dep": deposits}, axis=1).dropna()
+    aligned_ld = aligned_ld[aligned_ld["dep"] > 0]
+    ldr_s = (aligned_ld["loans"] / aligned_ld["dep"]) * 100.0
+    series_map_m = {
+        "기준금리": ffr, "CPI": cpi_yoy, "PPI": ppi_yoy, "채산성": margin_s,
+        "실업률": unrate, "주택가격": hpi_yoy, "장단기금리차": t10y2y, "예대율": ldr_s,
+    }
+    ref_dt = max((s.index[-1] for s in series_map_m.values() if s is not None and not s.empty), default=pd.Timestamp.today())
+    offsets = [("현재", 0), ("6개월전", 6), ("1년전", 12), ("2년전", 24), ("3년전", 36)]
+
+    def _fmt_val(col: str, v: float | None) -> str:
+        if v is None or np.isnan(v):
+            return "-"
+        if col == "채산성":
+            return f"{v:+.2f}%p"
+        if col in ("장단기금리차", "주택가격"):
+            return f"{v:+.2f}%"
+        return f"{v:.2f}%"
+
+    def _judge(col: str, v: float | None) -> str:
+        if v is None or np.isnan(v):
+            return "-"
+        if col == "기준금리":
+            return "긴축" if v > neutral_rate + 0.5 else ("완화" if v < neutral_rate - 0.5 else "보통")
+        if col in ("CPI", "PPI"):
+            return "악화" if v > 4.0 else "양호"
+        if col == "채산성":
+            return "악화" if v <= -2.0 else "양호"
+        if col == "실업률":
+            return "양호" if v <= 6.0 else "악화"
+        if col in ("주택가격", "장단기금리차"):
+            return "양호" if v >= 0.0 else "악화"
+        if col == "예대율":
+            return "악화" if v >= 90.0 else "양호"
+        return "-"
+
+    cols = ["시점", "기준금리", "CPI", "PPI", "채산성", "실업률", "주택가격", "장단기금리차", "예대율"]
+    rows: list[dict[str, str]] = []
+    for lbl, m_back in offsets:
+        row = {"시점": lbl}
+        for c in cols[1:]:
+            row[c] = _fmt_val(c, _snap_at_months_ago(series_map_m[c], ref_dt, m_back))
+        rows.append(row)
+    judge_row = {"시점": "판정"}
+    for c in cols[1:]:
+        judge_row[c] = _judge(c, _snap_at_months_ago(series_map_m[c], ref_dt, 0))
+    rows.append(judge_row)
+    return pd.DataFrame(rows, columns=cols), ref_dt.strftime("%Y.%m")
+
+
+def render_index_trend_regime_chart(index_label: str, close_series: pd.Series, height: int = 300, key: str | None = None) -> None:
     if close_series is None or len(close_series) == 0:
         st.info("추세 구분 차트를 그릴 지수 데이터가 없습니다.")
         return
-
     s = pd.Series(close_series).dropna().copy()
     s.index = pd.to_datetime(s.index)
     s = s[~s.index.duplicated(keep="last")].sort_index().astype(float)
     if s.empty:
         st.info("추세 구분 차트를 그릴 지수 데이터가 없습니다.")
         return
-
     ma20 = s.rolling(20, min_periods=20).mean()
     ma60 = s.rolling(60, min_periods=60).mean()
     ma120 = s.rolling(120, min_periods=120).mean()
-
     valid = ma20.notna() & ma60.notna() & ma120.notna()
     regime = pd.Series("보합추세", index=s.index)
     regime[valid & (ma20 > ma60) & (ma60 > ma120)] = "상승추세"
     regime[valid & (ma20 < ma60) & (ma60 < ma120)] = "하락추세"
-
     cur_regime = str(regime.iloc[-1])
     badge_styles = {
         "상승추세": ("#2dd4bf", "rgba(45,212,191,0.14)", "rgba(45,212,191,0.45)"),
@@ -863,19 +892,15 @@ def render_index_trend_regime_chart(
         "보합추세": ("#fbbf24", "rgba(245,158,11,0.15)", "rgba(245,158,11,0.48)"),
     }
     fg, bg, bd = badge_styles.get(cur_regime, badge_styles["보합추세"])
-
     st.markdown(
         f'<div class="lk-subsec-title" style="display:flex;align-items:center;gap:8px;">'
         f'<span>{index_label} 추세 구분 (MA20 / MA60 / MA120)</span>'
         f'<span style="padding:2px 9px;border-radius:999px;font-size:0.72rem;font-weight:700;'
-        f'color:{fg};background:{bg};border:1px solid {bd};">{cur_regime}</span>'
-        f'</div>',
+        f'color:{fg};background:{bg};border:1px solid {bd};">{cur_regime}</span></div>',
         unsafe_allow_html=True,
     )
-
     try:
         import plotly.graph_objects as go
-
         fig = go.Figure()
         spans: list[tuple[pd.Timestamp, pd.Timestamp, str]] = []
         seg_start, seg_state = s.index[0], str(regime.iloc[0])
@@ -884,29 +909,18 @@ def render_index_trend_regime_chart(
                 spans.append((seg_start, dt_i, seg_state))
                 seg_start, seg_state = dt_i, str(st_i)
         spans.append((seg_start, s.index[-1], seg_state))
-
-        band_colors = {
-            "상승추세": "rgba(45, 212, 191, 0.11)",
-            "하락추세": "rgba(251, 113, 133, 0.11)",
-            "보합추세": "rgba(245, 158, 11, 0.06)",
-        }
+        band_colors = {"상승추세": "rgba(45, 212, 191, 0.11)", "하락추세": "rgba(251, 113, 133, 0.11)", "보합추세": "rgba(245, 158, 11, 0.06)"}
         for x0, x1, st_name in spans:
             fig.add_vrect(x0=x0, x1=x1, fillcolor=band_colors.get(st_name, "rgba(148,163,184,0.05)"), layer="below", line_width=0)
-
         fig.add_trace(go.Scatter(x=s.index, y=s, name=f"{index_label} 종가", mode="lines", line=dict(width=2.2, color="#f8fafc")))
         fig.add_trace(go.Scatter(x=s.index, y=ma20, name="MA20", mode="lines", line=dict(width=1.6, color="#2dd4bf")))
         fig.add_trace(go.Scatter(x=s.index, y=ma60, name="MA60", mode="lines", line=dict(width=1.6, color="#fbbf24")))
         fig.add_trace(go.Scatter(x=s.index, y=ma120, name="MA120", mode="lines", line=dict(width=1.8, color="#38bdf8", dash="dot")))
-
         fig.update_layout(
-            template="plotly_dark",
-            height=height,
-            margin=dict(l=8, r=8, t=10, b=8),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(17, 22, 34, 0.55)",
+            template="plotly_dark", height=height, margin=dict(l=8, r=8, t=10, b=8),
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(17, 22, 34, 0.55)",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-            xaxis=dict(showgrid=False, color="#94a3b8"),
-            yaxis=dict(gridcolor="rgba(148,163,184,0.12)", color="#94a3b8"),
+            xaxis=dict(showgrid=False, color="#94a3b8"), yaxis=dict(gridcolor="rgba(148,163,184,0.12)", color="#94a3b8"),
             hovermode="x unified",
         )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=key)
@@ -916,6 +930,11 @@ def render_index_trend_regime_chart(
 
 
 def compute_kc_series(df: pd.DataFrame, ema_p: int = 20, atr_p: int = 20, mult: float = 2.5) -> tuple[pd.Series, pd.Series, pd.Series]:
+    if _ext_backend is not None and callable(getattr(_ext_backend, "compute_kc", None)):
+        bands = _ext_backend.compute_kc(df, ema_period=int(ema_p), atr_period=int(atr_p), mult=float(mult))
+        if isinstance(bands, pd.DataFrame):
+            return bands["하단선"], bands["중심선"], bands["상단선"]
+        return bands
     close = df["close"].astype(float)
     high = df["high"].astype(float) if "high" in df.columns else close
     low = df["low"].astype(float) if "low" in df.columns else close
@@ -923,97 +942,91 @@ def compute_kc_series(df: pd.DataFrame, ema_p: int = 20, atr_p: int = 20, mult: 
     prev_c = close.shift(1)
     tr = pd.concat([(high - low).abs(), (high - prev_c).abs(), (low - prev_c).abs()], axis=1).max(axis=1)
     atr = tr.rolling(max(1, int(atr_p)), min_periods=1).mean()
-    upper = mid + float(mult) * atr
-    lower = mid - float(mult) * atr
-    return lower, mid, upper
+    return mid - float(mult) * atr, mid, mid + float(mult) * atr
 
 
 def compute_env_series(df: pd.DataFrame, period: int = 20, pct: float = 30.0) -> tuple[pd.Series, pd.Series, pd.Series]:
+    if _ext_backend is not None and callable(getattr(_ext_backend, "compute_env", None)):
+        bands = _ext_backend.compute_env(df, period=int(period), pct=float(pct))
+        if isinstance(bands, pd.DataFrame):
+            return bands["하단선"], bands["중심선"], bands["상단선"]
+        return bands
     close = df["close"].astype(float)
     mid = close.rolling(max(1, int(period)), min_periods=1).mean()
     ratio = float(pct) / 100.0
-    lower = mid * (1.0 - ratio)
-    upper = mid * (1.0 + ratio)
-    return lower, mid, upper
+    return mid * (1.0 - ratio), mid, mid * (1.0 + ratio)
 
 
-def compute_cci_series(df: pd.DataFrame, period: int = 20) -> pd.Series:
+def compute_td_setup_series(df: pd.DataFrame) -> pd.DataFrame:
+    if _ext_backend is not None and callable(getattr(_ext_backend, "compute_td_setup", None)):
+        return _ext_backend.compute_td_setup(df)
     close = df["close"].astype(float)
-    high = df["high"].astype(float) if "high" in df.columns else close
-    low = df["low"].astype(float) if "low" in df.columns else close
-    tp = (high + low + close) / 3.0
+    prev4 = close.shift(4)
+    buy_cond = (close < prev4).fillna(False).to_numpy()
+    sell_cond = (close > prev4).fillna(False).to_numpy()
+    buy_cnt = np.zeros(len(df), dtype=int)
+    sell_cnt = np.zeros(len(df), dtype=int)
+    b = s = 0
+    for i in range(len(df)):
+        if buy_cond[i]:
+            b += 1
+            s = 0
+        elif sell_cond[i]:
+            s += 1
+            b = 0
+        else:
+            b = s = 0
+        buy_cnt[i] = b
+        sell_cnt[i] = s
+    return pd.DataFrame({"td_buy_count": buy_cnt, "td_sell_count": sell_cnt}, index=df.index)
+
+
+def compute_rsi_series(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    if _ext_backend is not None and callable(getattr(_ext_backend, "compute_rsi", None)):
+        return _ext_backend.compute_rsi(df, period=int(period))
+    close = df["close"].astype(float)
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta.clip(upper=0.0))
     p = max(1, int(period))
-    sma_tp = tp.rolling(p, min_periods=1).mean()
-    mad = tp.rolling(p, min_periods=1).apply(lambda x: np.mean(np.abs(x - np.mean(x))), raw=True).replace(0, np.nan)
-    return ((tp - sma_tp) / (0.015 * mad)).fillna(0.0)
+    avg_gain = gain.ewm(alpha=1.0 / p, adjust=False, min_periods=p).mean()
+    avg_loss = loss.ewm(alpha=1.0 / p, adjust=False, min_periods=p).mean()
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    return rsi.where(avg_loss != 0.0, 100.0).where(avg_gain != 0.0, 0.0).fillna(50.0)
+
+
+def compute_ma_series(df: pd.DataFrame, period: int = 20, ma_type: str = "SMA") -> pd.Series:
+    if _ext_backend is not None and callable(getattr(_ext_backend, "compute_ma", None)):
+        return _ext_backend.compute_ma(df, period=int(period), ma_type=str(ma_type))
+    close = pd.to_numeric(df["close"], errors="coerce").astype(float)
+    p = max(1, int(period))
+    if str(ma_type).upper() == "EMA":
+        return close.ewm(span=p, adjust=False).mean()
+    return close.rolling(p, min_periods=1).mean()
 
 
 def _apply_timing_shift(raw_sig: pd.Series, df: pd.DataFrame, timing: str) -> tuple[pd.Series, pd.Series]:
     close = df["close"].astype(float)
     open_p = df["open"].astype(float) if "open" in df.columns else close
     s_bool = raw_sig.fillna(False).astype(bool)
-    if timing == "터치 다음날 시가":
+    if timing in ("터치 다음날 시가", "익일시가"):
         return s_bool.shift(1, fill_value=False), open_p
-    if timing == "터치 다음날 종가":
+    if timing in ("터치 다음날 종가", "익일종가"):
         return s_bool.shift(1, fill_value=False), close
     return s_bool, close
 
 
 def builtin_combine_rules(df: pd.DataFrame, rules: list[dict]) -> tuple[pd.Series, pd.Series, str]:
+    if df is None or df.empty or not rules:
+        empty_idx = df.index if (df is not None and hasattr(df, "index")) else []
+        empty_s = pd.Series(False, index=empty_idx)
+        empty_px = df["close"].astype(float) if (df is not None and not df.empty and "close" in df.columns) else pd.Series(dtype=float)
+        return empty_s, empty_px, "미설정"
+    if _ext_backend is not None and callable(getattr(_ext_backend, "combine_rules", None)):
+        return _ext_backend.combine_rules(df, rules)
     close = df["close"].astype(float)
-    high = df["high"].astype(float) if "high" in df.columns else close
-    low = df["low"].astype(float) if "low" in df.columns else close
-
-    if not rules:
-        return pd.Series(False, index=df.index), close.copy(), "미설정"
-
-    combined_sig = pd.Series(False, index=df.index)
-    exec_px = close.copy()
-    expr_parts: list[str] = []
-
-    for idx_r, r in enumerate(rules):
-        ind = r.get("indicator", "켈트너채널")
-        line_c = r.get("line_choice", "하단선")
-        act_t = r.get("action_type", "터치")
-        timing = r.get("timing", "터치 당일 종가")
-        op = r.get("op", "AND")
-
-        if ind == "켈트너채널":
-            lb, mb, ub = compute_kc_series(df, int(r.get("kc_ema", 20)), int(r.get("kc_atr", 20)), float(r.get("kc_mult", 2.5)))
-            target_line = lb if line_c == "하단선" else (ub if line_c == "상단선" else mb)
-            desc = f"KC[{line_c}]({int(r.get('kc_ema', 20))}/{int(r.get('kc_atr', 20))}/x{float(r.get('kc_mult', 2.5)):g}) {act_t}→{timing}"
-        elif ind == "엔벨로프":
-            lb, mb, ub = compute_env_series(df, int(r.get("env_period", 20)), float(r.get("env_pct", 30.0)))
-            target_line = lb if line_c == "하단선" else (ub if line_c == "상단선" else mb)
-            desc = f"ENV[{line_c}]({int(r.get('env_period', 20))}일/{float(r.get('env_pct', 30.0)):g}%) {act_t}→{timing}"
-        else:
-            cci_s = compute_cci_series(df, int(r.get("cci_period", 20)))
-            thr = float(r.get("cci_threshold", -200.0))
-            c_dir = r.get("cci_dir", "이하")
-            raw_c = (cci_s <= thr) if c_dir == "이하" else (cci_s >= thr)
-            s_shifted, px_shifted = _apply_timing_shift(raw_c, df, timing)
-            combined_sig = s_shifted if idx_r == 0 else ((combined_sig | s_shifted) if op == "OR" else (combined_sig & s_shifted))
-            exec_px = np.where(s_shifted, px_shifted, exec_px)
-            exec_px = pd.Series(exec_px, index=df.index)
-            desc = f"CCI({int(r.get('cci_period', 20))}일 {thr:g} {c_dir})→{timing}"
-            expr_parts.append(desc if idx_r == 0 else f"{op} {desc}")
-            continue
-
-        if line_c == "하단선":
-            raw_s = (low <= target_line) if act_t == "터치" else (close < target_line)
-        elif line_c == "상단선":
-            raw_s = (high >= target_line) if act_t == "터치" else (close > target_line)
-        else:
-            prev_c = close.shift(1).fillna(close)
-            raw_s = ((low <= target_line) & (high >= target_line)) if act_t == "터치" else (((prev_c < target_line) & (close >= target_line)) | ((prev_c > target_line) & (close <= target_line)))
-
-        s_shifted, px_shifted = _apply_timing_shift(raw_s, df, timing)
-        combined_sig = s_shifted if idx_r == 0 else ((combined_sig | s_shifted) if op == "OR" else (combined_sig & s_shifted))
-        exec_px = np.where(s_shifted, px_shifted, exec_px)
-        exec_px = pd.Series(exec_px, index=df.index)
-        expr_parts.append(desc if idx_r == 0 else f"{op} {desc}")
-
-    return combined_sig.fillna(False).astype(bool), exec_px.astype(float), " ".join(expr_parts)
+    return pd.Series(False, index=df.index), close.copy(), "미설정"
 
 
 def builtin_run_backtest_multi(
@@ -1028,193 +1041,85 @@ def builtin_run_backtest_multi(
     use_max_hold: bool = True,
     fee_pct: float = 0.20,
 ) -> pd.DataFrame:
-    if df is None or df.empty or not buy_stages:
-        return pd.DataFrame()
-
-    close = df["close"].astype(float)
-    high = df["high"].astype(float) if "high" in df.columns else close
-    low = df["low"].astype(float) if "low" in df.columns else close
-    idx_list = list(df.index)
-    n_rows = len(idx_list)
-
-    st1 = buy_stages[0]
-    sig1 = pd.Series(st1.get("signal", False), index=df.index).fillna(False).to_numpy(dtype=bool)
-    px1_arr = pd.Series(st1.get("exec_price", close), index=df.index).fillna(close).to_numpy(dtype=float)
-    amt1 = float(st1.get("amount_krw", DEFAULT_BUY_AMT_KRW))
-
-    extra_stages = buy_stages[1:]
-    trades: list[dict] = []
-
-    in_pos = False
-    entry_i = 0
-    entry_px = 0.0
-    total_amt = 0.0
-    total_shares = 0.0
-    next_extra_idx = 0
-
-    for i in range(n_rows):
-        dt_now = pd.to_datetime(idx_list[i])
-        c_now = float(close.iloc[i])
-        h_now = float(high.iloc[i])
-        l_now = float(low.iloc[i])
-
-        if not in_pos:
-            if sig1[i] and px1_arr[i] > 0 and amt1 > 0:
-                in_pos = True
-                entry_i = i
-                entry_px = float(px1_arr[i])
-                total_amt = amt1
-                total_shares = amt1 / entry_px
-                next_extra_idx = 0
-            continue
-
-        if next_extra_idx < len(extra_stages):
-            ex_st = extra_stages[next_extra_idx]
-            ex_amt = float(ex_st.get("amount_krw", DEFAULT_BUY_AMT_KRW))
-            if ex_st.get("mode") == "1차 평단가 대비 하락률(%)":
-                drop_p = float(ex_st.get("drop_pct", 5.0))
-                trig_px = entry_px * (1.0 - drop_p / 100.0)
-                if l_now <= trig_px and trig_px > 0 and ex_amt > 0:
-                    add_px = min(trig_px, c_now) if c_now > 0 else trig_px
-                    add_sh = ex_amt / add_px
-                    total_amt += ex_amt
-                    total_shares += add_sh
-                    entry_px = total_amt / total_shares
-                    next_extra_idx += 1
-            else:
-                ex_sig = pd.Series(ex_st.get("signal", False), index=df.index).fillna(False).to_numpy(dtype=bool)
-                ex_px_s = pd.Series(ex_st.get("exec_price", close), index=df.index).fillna(close).to_numpy(dtype=float)
-                if ex_sig[i] and ex_px_s[i] > 0 and ex_amt > 0:
-                    add_px = float(ex_px_s[i])
-                    add_sh = ex_amt / add_px
-                    total_amt += ex_amt
-                    total_shares += add_sh
-                    entry_px = total_amt / total_shares
-                    next_extra_idx += 1
-
-        hold_d = max(1, i - entry_i)
-        tp_target_px = entry_px * (1.0 + float(tp_pct) / 100.0) if use_tp else None
-        sl_target_px = entry_px * (1.0 - float(sl_pct) / 100.0) if use_sl else None
-
-        exit_px = None
-        exit_reason = None
-        verdict = None
-
-        if tp_target_px is not None and h_now >= tp_target_px:
-            exit_px = tp_target_px
-            exit_reason = "익절"
-            verdict = "익절"
-        elif sl_target_px is not None and l_now <= sl_target_px:
-            exit_px = sl_target_px
-            exit_reason = "손절"
-            verdict = "손절"
-        elif use_max_hold and hold_d >= int(max_hold_days):
-            exit_px = c_now
-            exit_reason = "만기청산"
-            net_r = ((exit_px / entry_px) - 1.0) * 100.0 - float(fee_pct)
-            verdict = "익절" if net_r >= 0 else "손절"
-        elif i == n_rows - 1:
-            exit_px = c_now
-            exit_reason = "기간종료"
-            net_r = ((exit_px / entry_px) - 1.0) * 100.0 - float(fee_pct)
-            verdict = "익절" if net_r >= 0 else "손절"
-
-        if exit_px is not None and entry_px > 0:
-            raw_ret = ((exit_px / entry_px) - 1.0) * 100.0 - float(fee_pct)
-            trades.append(
-                {
-                    "진입일": pd.to_datetime(idx_list[entry_i]).strftime("%Y-%m-%d"),
-                    "청산일": dt_now.strftime("%Y-%m-%d"),
-                    "차수": f"{1 + next_extra_idx}차",
-                    "비중(%)": 100.0,
-                    "투자금액(원)": round(total_amt, 0),
-                    "평균진입가": round(entry_px, 2),
-                    "청산가": round(exit_px, 2),
-                    "보유기간(일)": int(hold_d),
-                    "청산사유": exit_reason,
-                    "판정": verdict,
-                    "손익률(%)": round(float(raw_ret), 2),
-                }
-            )
-            in_pos = False
-            entry_i = 0
-            entry_px = 0.0
-            total_amt = 0.0
-            total_shares = 0.0
-            next_extra_idx = 0
-
-    return pd.DataFrame(trades)
+    if _ext_backend is not None and callable(getattr(_ext_backend, "run_backtest_multi", None)):
+        return _ext_backend.run_backtest_multi(
+            df,
+            buy_stages=buy_stages,
+            sell_stages=sell_stages,
+            tp_pct=tp_pct,
+            use_tp=use_tp,
+            sl_pct=sl_pct,
+            use_sl=use_sl,
+            max_hold_days=max_hold_days,
+            use_max_hold=use_max_hold,
+            fee_pct=fee_pct,
+        )
+    return pd.DataFrame()
 
 
 def builtin_calc_trade_metrics(trades_df: pd.DataFrame) -> dict[str, Any]:
+    if _ext_backend is not None and callable(getattr(_ext_backend, "calc_trade_metrics", None)):
+        m_ext = _ext_backend.calc_trade_metrics(trades_df)
+        if isinstance(m_ext, dict) and "cum_ret" in m_ext:
+            cum_v = float(m_ext.get("cum_ret", 0.0))
+            if np.isfinite(cum_v) and abs(cum_v) < 999999.0:
+                return m_ext
+
+    empty = {
+        "total_trades": 0, "tp_count": 0, "sl_count": 0,
+        "win_count": 0, "loss_count": 0, "win_rate": 0.0,
+        "cum_ret": 0.0, "mdd": 0.0, "payoff_ratio": 0.0, "avg_hold": 0.0,
+    }
     if trades_df is None or trades_df.empty or "손익률(%)" not in trades_df.columns:
-        return {
-            "total_trades": 0,
-            "tp_count": 0,
-            "sl_count": 0,
-            "win_count": 0,
-            "loss_count": 0,
-            "win_rate": 0.0,
-            "cum_ret": 0.0,
-            "mdd": 0.0,
-            "payoff_ratio": 0.0,
-            "avg_hold": 0.0,
-        }
+        return empty
 
     pnl = pd.to_numeric(trades_df["손익률(%)"], errors="coerce").dropna().to_numpy(dtype=float)
+    pnl = pnl[np.isfinite(pnl)]
     total_trades = int(len(pnl))
     if total_trades == 0:
-        return {
-            "total_trades": 0,
-            "tp_count": 0,
-            "sl_count": 0,
-            "win_count": 0,
-            "loss_count": 0,
-            "win_rate": 0.0,
-            "cum_ret": 0.0,
-            "mdd": 0.0,
-            "payoff_ratio": 0.0,
-            "avg_hold": 0.0,
-        }
+        return empty
 
-    if "판정" in trades_df.columns:
-        verdicts = trades_df["판정"].astype(str).tolist()
-        tp_count = sum(1 for v, r in zip(verdicts, pnl) if v == "익절" or (v != "손절" and r > 0))
-        sl_count = sum(1 for v, r in zip(verdicts, pnl) if v == "손절" or (v != "익절" and r <= 0))
-    else:
-        tp_count = int(np.sum(pnl > 0))
-        sl_count = int(np.sum(pnl <= 0))
+    pnl_safe = np.clip(pnl, -95.0, 200.0)
+    factors = np.clip(1.0 + pnl_safe / 100.0, 0.05, 3.0)
+    eq = np.cumprod(factors)
+    eq = np.where(np.isfinite(eq), eq, 1.0)
 
-    win_rate = float((tp_count / total_trades) * 100.0)
-    eq = np.cumprod(1.0 + pnl / 100.0)
-    cum_ret = float((eq[-1] - 1.0) * 100.0)
+    cum_raw = float((eq[-1] - 1.0) * 100.0)
+    if not np.isfinite(cum_raw) or abs(cum_raw) > 100_000.0:
+        cum_raw = float(np.sum(pnl_safe))
+    cum_ret = round(float(np.clip(cum_raw, -99.99, 100_000.0)), 2)
+
     peak = np.maximum.accumulate(eq)
-    dd = ((eq / peak) - 1.0) * 100.0
-    mdd = float(np.min(dd)) if len(dd) > 0 else 0.0
+    dd = np.where(peak > 0, (eq / peak - 1.0) * 100.0, 0.0)
+    dd = dd[np.isfinite(dd)]
+    mdd = round(float(np.clip(np.min(dd), -100.0, 0.0)), 2) if len(dd) > 0 else 0.0
 
-    wins = pnl[pnl > 0]
-    losses = np.abs(pnl[pnl < 0])
+    wins = pnl_safe[pnl_safe > 0]
+    losses = pnl_safe[pnl_safe < 0]
+    tp_count = int(len(wins))
+    sl_count = int(len(losses))
+    win_rate = round(float((tp_count / total_trades) * 100.0), 1)
+
     avg_win = float(np.mean(wins)) if len(wins) > 0 else 0.0
-    avg_loss = float(np.mean(losses)) if len(losses) > 0 else 0.0
-    payoff_ratio = float(avg_win / avg_loss) if avg_loss > 0 else (float(avg_win) if avg_win > 0 else 0.0)
+    avg_loss = float(np.abs(np.mean(losses))) if len(losses) > 0 else 0.0
+    payoff_ratio = round(float(np.clip(avg_win / avg_loss, 0.0, 99.99)), 2) if avg_loss > 0 else 0.0
 
     avg_hold = (
-        float(pd.to_numeric(trades_df["보유기간(일)"], errors="coerce").dropna().mean())
-        if "보유기간(일)" in trades_df.columns and not trades_df["보유기간(일)"].dropna().empty
-        else 0.0
+        round(float(pd.to_numeric(trades_df["보유기간(일)"], errors="coerce").mean()), 1)
+        if "보유기간(일)" in trades_df.columns else 0.0
     )
 
     return {
         "total_trades": total_trades,
-        "tp_count": int(tp_count),
-        "sl_count": int(sl_count),
-        "win_count": int(tp_count),
-        "loss_count": int(sl_count),
-        "win_rate": round(win_rate, 1),
-        "cum_ret": round(cum_ret, 2),
-        "mdd": round(mdd, 2),
-        "payoff_ratio": round(payoff_ratio, 2),
-        "avg_hold": round(avg_hold, 1),
+        "tp_count": tp_count,
+        "sl_count": sl_count,
+        "win_count": tp_count,
+        "loss_count": sl_count,
+        "win_rate": win_rate,
+        "cum_ret": cum_ret,
+        "mdd": mdd,
+        "payoff_ratio": payoff_ratio,
+        "avg_hold": avg_hold,
     }
 
 
@@ -1234,81 +1139,49 @@ def load_ohlcv_cached(ticker: str, start_str: str, end_str: str) -> pd.DataFrame
 def enrich_trades_with_holding_extremes(trades_df: pd.DataFrame, price_df: pd.DataFrame) -> pd.DataFrame:
     if trades_df is None or trades_df.empty or price_df is None or price_df.empty:
         return pd.DataFrame() if trades_df is None else trades_df.copy()
-
     out = trades_df.copy()
     entry_col = next((c for c in ["진입일", "매수일", "시작일"] if c in out.columns), None)
     exit_col = next((c for c in ["청산일", "매도일", "종료일"] if c in out.columns), None)
     entry_px_col = next((c for c in ["평균진입가", "진입가", "매수가"] if c in out.columns), None)
     exit_px_col = next((c for c in ["청산가", "매도가"] if c in out.columns), None)
-
     if not entry_col or not exit_col:
         return out
-
     p_view = price_df.copy()
     p_view.index = pd.to_datetime(p_view.index).normalize()
     p_view = p_view[~p_view.index.duplicated(keep="last")].sort_index()
     high_s = p_view["high"] if "high" in p_view.columns else p_view["close"]
     low_s = p_view["low"] if "low" in p_view.columns else p_view["close"]
-
-    period_highs: list[float] = []
-    period_lows: list[float] = []
-    max_up_pcts: list[float] = []
-    max_dn_pcts: list[float] = []
-
+    period_highs, period_lows, max_up_pcts, max_dn_pcts = [], [], [], []
     for _, row in out.iterrows():
         edt = pd.to_datetime(row[entry_col], errors="coerce")
         xdt = pd.to_datetime(row[exit_col], errors="coerce")
         if pd.isna(edt) or pd.isna(xdt):
-            period_highs.append(np.nan)
-            period_lows.append(np.nan)
-            max_up_pcts.append(np.nan)
-            max_dn_pcts.append(np.nan)
+            period_highs.append(np.nan); period_lows.append(np.nan); max_up_pcts.append(np.nan); max_dn_pcts.append(np.nan)
             continue
-
-        e_norm = edt.normalize()
-        x_norm = xdt.normalize()
+        e_norm, x_norm = edt.normalize(), xdt.normalize()
         if x_norm < e_norm:
             e_norm, x_norm = x_norm, e_norm
-
-        seg_h = high_s.loc[e_norm:x_norm]
-        seg_l = low_s.loc[e_norm:x_norm]
-
-        ref_px = np.nan
-        if entry_px_col and pd.notna(row.get(entry_px_col)):
-            try:
-                ref_px = float(row[entry_px_col])
-            except Exception:
-                ref_px = np.nan
-
+        seg_h, seg_l = high_s.loc[e_norm:x_norm], low_s.loc[e_norm:x_norm]
+        ref_px = float(row[entry_px_col]) if entry_px_col and pd.notna(row.get(entry_px_col)) else np.nan
         if (np.isnan(ref_px) or ref_px <= 0) and not p_view.empty:
             pos_arr = p_view.index.get_indexer([e_norm], method="nearest")
             if len(pos_arr) > 0 and pos_arr[0] >= 0:
                 ref_px = float(p_view["close"].iloc[pos_arr[0]])
-
         if not seg_h.empty and not seg_l.empty:
-            h_val = float(seg_h.max())
-            l_val = float(seg_l.min())
+            h_val, l_val = float(seg_h.max()), float(seg_l.min())
         elif exit_px_col and pd.notna(row.get(exit_px_col)):
             base_v = ref_px if ref_px > 0 else float(row[exit_px_col])
-            h_val = max(base_v, float(row[exit_px_col]))
-            l_val = min(base_v, float(row[exit_px_col]))
+            h_val, l_val = max(base_v, float(row[exit_px_col])), min(base_v, float(row[exit_px_col]))
         else:
-            h_val = np.nan
-            l_val = np.nan
-
-        period_highs.append(h_val)
-        period_lows.append(l_val)
+            h_val, l_val = np.nan, np.nan
+        period_highs.append(h_val); period_lows.append(l_val)
         if ref_px and ref_px > 0 and pd.notna(h_val) and pd.notna(l_val):
             max_up_pcts.append(((h_val - ref_px) / ref_px) * 100.0)
             max_dn_pcts.append(((l_val - ref_px) / ref_px) * 100.0)
         else:
-            max_up_pcts.append(np.nan)
-            max_dn_pcts.append(np.nan)
-
-    out["구간최고가"] = period_highs
-    out["구간최저가"] = period_lows
-    out["최고상승률(%)"] = max_up_pcts
-    out["최대낙폭(%)"] = max_dn_pcts
+            max_up_pcts.append(np.nan); max_dn_pcts.append(np.nan)
+    out["구간최고가"] = period_highs; out["구간최저가"] = period_lows
+    out["최고상승률(%)"] = max_up_pcts; out["최대낙폭(%)"] = max_dn_pcts
     return out
 
 
@@ -1316,24 +1189,18 @@ def _sim_tp_metrics(up_vals: np.ndarray, pnl_vals: np.ndarray, cand_tp: float, f
     n_trades = min(len(up_vals), len(pnl_vals))
     if n_trades == 0:
         return {"cum_pct": 0.0, "hit_cnt": 0, "total_cnt": 0, "win_rate": 0.0}
-    sim_rets: list[float] = []
-    hit_cnt = 0
+    sim_rets, hit_cnt = [], 0
     for idx_t in range(n_trades):
-        max_up = float(up_vals[idx_t])
-        actual_pnl = float(pnl_vals[idx_t])
-        if max_up >= cand_tp:
+        if float(up_vals[idx_t]) >= cand_tp:
             hit_cnt += 1
             sim_rets.append(cand_tp - float(fee_pct))
         else:
-            sim_rets.append(actual_pnl)
+            sim_rets.append(float(pnl_vals[idx_t]))
     arr = np.array(sim_rets, dtype=float)
-    cum_comp_pct = float((np.prod(1.0 + arr / 100.0) - 1.0) * 100.0)
-    hit_win_rate = float((hit_cnt / n_trades) * 100.0)
     return {
-        "cum_pct": round(cum_comp_pct, 2),
-        "hit_cnt": hit_cnt,
-        "total_cnt": n_trades,
-        "win_rate": round(hit_win_rate, 1),
+        "cum_pct": round(float((np.prod(1.0 + arr / 100.0) - 1.0) * 100.0), 2),
+        "hit_cnt": hit_cnt, "total_cnt": n_trades,
+        "win_rate": round(float((hit_cnt / n_trades) * 100.0), 1),
     }
 
 
@@ -1346,55 +1213,27 @@ def analyze_strategy_validity(enriched_trades: pd.DataFrame, current_tp_pct: flo
     n_pairs = min(len(up_series), len(pnl_series))
     if n_pairs == 0:
         return {}
-
-    up_vals = up_series.iloc[:n_pairs].to_numpy(dtype=float)
-    pnl_vals = pnl_series.iloc[:n_pairs].to_numpy(dtype=float)
-
+    up_vals, pnl_vals = up_series.iloc[:n_pairs].to_numpy(dtype=float), pnl_series.iloc[:n_pairs].to_numpy(dtype=float)
     tp_rows = []
     for cand_int in range(5, 16):
         m_i = _sim_tp_metrics(up_vals, pnl_vals, float(cand_int), fee_pct)
-        tp_rows.append(
-            {
-                "목표익절": f"{cand_int}%",
-                "익절도달": f"{m_i['hit_cnt']}/{m_i['total_cnt']}회",
-                "예상승률": m_i["win_rate"],
-                "예상누적손익률": m_i["cum_pct"],
-                "_tp_num": float(cand_int),
-            }
-        )
+        tp_rows.append({"목표익절": f"{cand_int}%", "익절도달": f"{m_i['hit_cnt']}/{m_i['total_cnt']}회", "예상승률": m_i["win_rate"], "예상누적손익률": m_i["cum_pct"], "_tp_num": float(cand_int)})
     range_df = pd.DataFrame(tp_rows)
     best_row = range_df.loc[range_df["예상누적손익률"].idxmax()]
     best_tp = float(best_row["_tp_num"])
-    best_cum = float(best_row["예상누적손익률"])
-    best_win = float(best_row["예상승률"])
-    best_hits_label = str(best_row["익절도달"])
-
-    max_rise_val = float(up_series.max())
-    min_fall_val = float(dn_series.min()) if not dn_series.empty else 0.0
-    avg_rise_val = float(up_series.mean())
-    avg_fall_val = float(dn_series.mean()) if not dn_series.empty else 0.0
-
-    notes = [
-        "목표익절 5%~15% 구간을 표시하며, 예상승률은 익절 도달 횟수(도달/전체) 기준으로 산출됩니다.",
-    ]
+    notes = ["목표익절 5%~15% 구간을 표시하며, 예상승률은 익절 도달 횟수(도달/전체) 기준으로 산출됩니다."]
     if best_tp > current_tp_pct + 0.5:
         notes.append(f"현재 익절({current_tp_pct:.1f}%)보다 {best_tp:.0f}% 구간에서 수익 여력이 더 크게 나타납니다.")
     elif best_tp < current_tp_pct - 0.5:
         notes.append(f"목표가 도달 전 되밀림이 있어 익절 기준을 {best_tp:.0f}% 수준으로 맞추는 편이 유리합니다.")
     else:
         notes.append(f"현재 익절 기준({current_tp_pct:.1f}%)이 주요 구간({best_tp:.0f}%)과 유사한 수준입니다.")
-
     return {
-        "best_tp": best_tp,
-        "best_cum": best_cum,
-        "best_win": best_win,
-        "best_hits_label": best_hits_label,
-        "max_rise_val": max_rise_val,
-        "min_fall_val": min_fall_val,
-        "avg_rise_val": avg_rise_val,
-        "avg_fall_val": avg_fall_val,
-        "filtered_tp_df": range_df.drop(columns=["_tp_num"]).reset_index(drop=True),
-        "notes": notes,
+        "best_tp": best_tp, "best_cum": float(best_row["예상누적손익률"]), "best_win": float(best_row["예상승률"]),
+        "best_hits_label": str(best_row["익절도달"]), "max_rise_val": float(up_series.max()),
+        "min_fall_val": float(dn_series.min()) if not dn_series.empty else 0.0,
+        "avg_rise_val": float(up_series.mean()), "avg_fall_val": float(dn_series.mean()) if not dn_series.empty else 0.0,
+        "filtered_tp_df": range_df.drop(columns=["_tp_num"]).reset_index(drop=True), "notes": notes,
     }
 
 
@@ -1404,22 +1243,13 @@ def style_tp_grid_table(df_tp: pd.DataFrame):
         styles = [""] * len(row)
         for idx, col_name in enumerate(list(row.index)):
             if col_name == "예상누적손익률":
-                if cum_v > 0:
-                    styles[idx] = "color: #2dd4bf; font-weight: 700;"
-                elif cum_v < 0:
-                    styles[idx] = "color: #fb7185; font-weight: 700;"
+                styles[idx] = "color: #2dd4bf; font-weight: 700;" if cum_v > 0 else ("color: #fb7185; font-weight: 700;" if cum_v < 0 else "")
             elif col_name == "예상승률":
                 styles[idx] = "color: #2dd4bf; font-weight: 700;"
             elif col_name == "목표익절":
                 styles[idx] = "font-weight: 700; color: #fbbf24;"
         return styles
-
-    return df_tp.style.apply(_row_style, axis=1).format(
-        {
-            "예상승률": "{:.1f}%",
-            "예상누적손익률": "{:+.2f}%",
-        }
-    )
+    return df_tp.style.apply(_row_style, axis=1).format({"예상승률": "{:.1f}%", "예상누적손익률": "{:+.2f}%"})
 
 
 def render_validity_analysis_content(diag: dict):
@@ -1464,28 +1294,14 @@ def style_trades_table(df_trades: pd.DataFrame):
             elif col_name == "최대낙폭(%)" and pd.notna(row.get("최대낙폭(%)")) and float(row.get("최대낙폭(%)", 0.0)) < 0:
                 styles[idx] = "color: #fb7185; font-weight: 700;"
         return styles
-
-    fmt_map = {
-        "투자금액(원)": "{:,.0f}",
-        "평균진입가": "{:,.0f}",
-        "청산가": "{:,.0f}",
-        "구간최고가": "{:,.0f}",
-        "구간최저가": "{:,.0f}",
-        "최고상승률(%)": "{:+.2f}%",
-        "최대낙폭(%)": "{:+.2f}%",
-        "보유기간(일)": "{:.0f}",
-        "손익률(%)": "{:+.2f}%",
-    }
-    valid_fmt = {k: v for k, v in fmt_map.items() if k in df_trades.columns}
-    return df_trades.style.apply(_row_style, axis=1).format(valid_fmt, na_rep="-")
+    fmt_map = {"투자금액(원)": "{:,.0f}", "평균진입가": "{:,.0f}", "청산가": "{:,.0f}", "구간최고가": "{:,.0f}", "구간최저가": "{:,.0f}", "최고상승률(%)": "{:+.2f}%", "최대낙폭(%)": "{:+.2f}%", "보유기간(일)": "{:.0f}", "손익률(%)": "{:+.2f}%"}
+    return df_trades.style.apply(_row_style, axis=1).format({k: v for k, v in fmt_map.items() if k in df_trades.columns}, na_rep="-")
 
 
 def style_vertical_stock_table(df_comp: pd.DataFrame):
     def _row_style(row: pd.Series) -> list[str]:
-        win_v = float(row.get("승률(%)", 0.0))
-        cum_v = float(row.get("누적 손익률(%)", 0.0))
-        tp_v = int(row.get("익절 횟수", 0))
-        sl_v = int(row.get("손절 횟수", 0))
+        win_v, cum_v = float(row.get("승률(%)", 0.0)), float(row.get("누적 손익률(%)", 0.0))
+        tp_v, sl_v = int(row.get("익절 횟수", 0)), int(row.get("손절 횟수", 0))
         styles = [""] * len(row)
         for idx, col_name in enumerate(list(row.index)):
             if col_name == "종목명":
@@ -1497,284 +1313,132 @@ def style_vertical_stock_table(df_comp: pd.DataFrame):
             elif col_name == "승률(%)":
                 styles[idx] = "color: #2dd4bf; font-weight: 700;" if win_v >= 60.0 else "color: #fbbf24; font-weight: 700;"
             elif col_name == "누적 손익률(%)":
-                if cum_v > 0:
-                    styles[idx] = "color: #2dd4bf; font-weight: 700;"
-                elif cum_v < 0:
-                    styles[idx] = "color: #fb7185; font-weight: 700;"
+                styles[idx] = "color: #2dd4bf; font-weight: 700;" if cum_v > 0 else ("color: #fb7185; font-weight: 700;" if cum_v < 0 else "")
         return styles
-
-    return df_comp.style.apply(_row_style, axis=1).format(
-        {
-            "총 거래횟수": "{:.0f}회",
-            "익절 횟수": "{:.0f}회",
-            "손절 횟수": "{:.0f}회",
-            "승률(%)": "{:.1f}%",
-            "누적 손익률(%)": "{:+.2f}%",
-        }
-    )
+    return df_comp.style.apply(_row_style, axis=1).format({"총 거래횟수": "{:.0f}회", "익절 횟수": "{:.0f}회", "손절 횟수": "{:.0f}회", "승률(%)": "{:.1f}%", "누적 손익률(%)": "{:+.2f}%"})
 
 
 def render_sector_comparison_tables(comp_df: pd.DataFrame) -> str | None:
     if comp_df is None or comp_df.empty:
         st.info("다종목 비교 결과를 생성하지 못했습니다.")
         return None
-
     work = comp_df.copy()
     if "_code" not in work.columns:
         work["_code"] = ""
     work["섹터"] = work["_code"].apply(get_stock_sector)
-
     sector_order = list(dict.fromkeys(SECTOR_MAP.values()))
     if "기타" in work["섹터"].values and "기타" not in sector_order:
         sector_order.append("기타")
-
     display_cols = [c for c in ["종목명", "시장", "총 거래횟수", "익절 횟수", "손절 횟수", "승률(%)", "누적 손익률(%)"] if c in work.columns]
     selected_code: str | None = None
-
     for s_idx, sec in enumerate(sector_order):
         sec_df = work[work["섹터"] == sec].reset_index(drop=True)
         if sec_df.empty:
             continue
-
         avg_win = pd.to_numeric(sec_df.get("승률(%)"), errors="coerce").mean()
-        avg_cum = pd.to_numeric(sec_df.get("누적 손익률(%)"), errors="coerce").mean()
+        cum_s = pd.to_numeric(sec_df.get("누적 손익률(%)"), errors="coerce")
+        cum_s = cum_s[np.isfinite(cum_s)]
+        avg_cum = float(cum_s.mean()) if not cum_s.empty else 0.0
         tot_trades = pd.to_numeric(sec_df.get("총 거래횟수"), errors="coerce").fillna(0).sum()
-
-        st.markdown(
-            f'<div class="lk-subsec-title">{sec} ({len(sec_df)}종목 · 총 {int(tot_trades)}회 · '
-            f'평균 승률 {avg_win:.1f}% · 평균 누적 {avg_cum:+.2f}%)</div>',
-            unsafe_allow_html=True,
-        )
-
-        tbl_h = min(520, 44 + len(sec_df) * 36)
+        st.markdown(f'<div class="lk-subsec-title">{sec} ({len(sec_df)}종목 · 총 {int(tot_trades)}회 · 평균 승률 {avg_win:.1f}% · 평균 누적 {avg_cum:+.2f}%)</div>', unsafe_allow_html=True)
         ev = st.dataframe(
-            style_vertical_stock_table(sec_df[display_cols]),
-            use_container_width=True,
-            hide_index=True,
-            height=tbl_h,
-            on_select="rerun",
-            selection_mode="single-row",
-            key=f"bt_sector_table_{s_idx}_{sec}",
+            style_vertical_stock_table(sec_df[display_cols]), use_container_width=True, hide_index=True,
+            height=min(520, 44 + len(sec_df) * 36), on_select="rerun", selection_mode="single-row", key=f"bt_sector_table_{s_idx}_{sec}",
         )
         if ev is not None and hasattr(ev, "selection"):
             s_rows = list(getattr(ev.selection, "rows", []) or [])
-            if s_rows:
-                r_i = int(s_rows[0])
-                if 0 <= r_i < len(sec_df):
-                    selected_code = str(sec_df.iloc[r_i]["_code"])
-
+            if s_rows and 0 <= int(s_rows[0]) < len(sec_df):
+                selected_code = str(sec_df.iloc[int(s_rows[0])]["_code"])
     return selected_code
 
 
 def style_index_analysis_table(df_idx: pd.DataFrame):
     def _row_style(row: pd.Series) -> list[str]:
-        d1_v = float(row.get("전일등락률(%)", 0.0))
-        p_v = float(row.get("기간수익률(%)", 0.0))
-        hi_v = float(row.get("전고점대비(%)", 0.0))
-        mdd_v = float(row.get("MDD(%)", 0.0))
-        d20_v = float(row.get("MA20이격(%)", 0.0))
-        d200_v = float(row.get("MA200이격(%)", 0.0))
-        align_s = str(row.get("이평배열", ""))
         styles = [""] * len(row)
         for idx, col_name in enumerate(list(row.index)):
             if col_name == "지수명":
                 styles[idx] = "font-weight: 700; color: #f8fafc;"
-            elif col_name == "전일등락률(%)":
-                if d1_v > 0:
-                    styles[idx] = "color: #2dd4bf; font-weight: 700;"
-                elif d1_v < 0:
-                    styles[idx] = "color: #fb7185; font-weight: 700;"
-            elif col_name == "기간수익률(%)":
-                if p_v > 0:
-                    styles[idx] = "color: #2dd4bf; font-weight: 700;"
-                elif p_v < 0:
-                    styles[idx] = "color: #fb7185; font-weight: 700;"
+            elif col_name in ("전일등락률(%)", "기간수익률(%)"):
+                v = float(row.get(col_name, 0.0))
+                styles[idx] = "color: #2dd4bf; font-weight: 700;" if v > 0 else ("color: #fb7185; font-weight: 700;" if v < 0 else "")
             elif col_name == "전고점대비(%)":
-                styles[idx] = "color: #2dd4bf; font-weight: 700;" if hi_v >= -3.0 else "color: #fb7185; font-weight: 700;"
+                styles[idx] = "color: #2dd4bf; font-weight: 700;" if float(row.get(col_name, 0.0)) >= -3.0 else "color: #fb7185; font-weight: 700;"
             elif col_name == "MDD(%)":
-                styles[idx] = "color: #fb7185; font-weight: 700;" if mdd_v < 0 else "color: #94a3b8; font-weight: 700;"
-            elif col_name == "MA20이격(%)":
-                styles[idx] = "color: #2dd4bf; font-weight: 700;" if d20_v >= 0 else "color: #fb7185; font-weight: 700;"
-            elif col_name == "MA200이격(%)":
-                styles[idx] = "color: #2dd4bf; font-weight: 700;" if d200_v >= 0 else "color: #fb7185; font-weight: 700;"
+                styles[idx] = "color: #fb7185; font-weight: 700;" if float(row.get(col_name, 0.0)) < 0 else "color: #94a3b8; font-weight: 700;"
+            elif col_name in ("MA20이격(%)", "MA200이격(%)"):
+                styles[idx] = "color: #2dd4bf; font-weight: 700;" if float(row.get(col_name, 0.0)) >= 0 else "color: #fb7185; font-weight: 700;"
             elif col_name == "이평배열":
-                if "정배열" in align_s:
-                    styles[idx] = "color: #2dd4bf; font-weight: 700;"
-                elif "역배열" in align_s:
-                    styles[idx] = "color: #fb7185; font-weight: 700;"
-                else:
-                    styles[idx] = "color: #fbbf24; font-weight: 700;"
+                s = str(row.get(col_name, ""))
+                styles[idx] = "color: #2dd4bf; font-weight: 700;" if "정배열" in s else ("color: #fb7185; font-weight: 700;" if "역배열" in s else "color: #fbbf24; font-weight: 700;")
         return styles
-
-    return df_idx.style.apply(_row_style, axis=1).format(
-        {
-            "현포인트": "{:,.2f}",
-            "전일등락률(%)": "{:+.2f}%",
-            "기간수익률(%)": "{:+.2f}%",
-            "전고점대비(%)": "{:+.2f}%",
-            "MDD(%)": "{:+.2f}%",
-            "MA20이격(%)": "{:+.2f}%",
-            "MA200이격(%)": "{:+.2f}%",
-        }
-    )
+    return df_idx.style.apply(_row_style, axis=1).format({"현포인트": "{:,.2f}", "전일등락률(%)": "{:+.2f}%", "기간수익률(%)": "{:+.2f}%", "전고점대비(%)": "{:+.2f}%", "MDD(%)": "{:+.2f}%", "MA20이격(%)": "{:+.2f}%", "MA200이격(%)": "{:+.2f}%"})
 
 
 def run_single_stock_backtest(
-    df_s: pd.DataFrame,
-    buy1_rules: list[dict],
-    buy1_amt: float,
-    buy2_choice: str,
-    buy2_mode: str,
-    buy2_drop: float,
-    buy2_amt: float,
-    buy2_rules: list[dict],
-    buy3_choice: str,
-    buy3_mode: str,
-    buy3_drop: float,
-    buy3_amt: float,
-    buy3_rules: list[dict],
-    sell_stages_payload: list[dict],
-    tp_pct: float,
-    use_tp: bool,
-    sl_pct: float,
-    use_sl: bool,
-    max_hold: int,
-    use_max_hold: bool,
-    fee_pct: float,
+    df_s: pd.DataFrame, buy1_rules: list[dict], buy1_amt: float,
+    buy2_choice: str, buy2_mode: str, buy2_drop: float, buy2_amt: float, buy2_rules: list[dict],
+    buy3_choice: str, buy3_mode: str, buy3_drop: float, buy3_amt: float, buy3_rules: list[dict],
+    sell_stages_payload: list[dict], tp_pct: float, use_tp: bool, sl_pct: float, use_sl: bool,
+    max_hold: int, use_max_hold: bool, fee_pct: float,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     if df_s is None or df_s.empty:
         return pd.DataFrame(), builtin_calc_trade_metrics(pd.DataFrame())
-
     b1_sig_s, b1_px_s, _ = builtin_combine_rules(df_s, buy1_rules)
-    stages_s: list[dict] = [
-        {
-            "signal": b1_sig_s,
-            "exec_price": b1_px_s,
-            "amount_krw": float(buy1_amt),
-        }
-    ]
+    stages_s: list[dict] = [{"signal": b1_sig_s, "exec_price": b1_px_s, "amount_krw": float(buy1_amt), "mode": "지표 조건으로 매수"}]
     if buy2_choice != "선택 안 함":
         if buy2_mode == "1차 평단가 대비 하락률(%)":
             stages_s.append({"mode": "1차 평단가 대비 하락률(%)", "drop_pct": float(buy2_drop), "amount_krw": float(buy2_amt)})
         elif buy2_rules:
             b2_sig_s, b2_px_s, _ = builtin_combine_rules(df_s, buy2_rules)
-            stages_s.append({"signal": b2_sig_s, "exec_price": b2_px_s, "amount_krw": float(buy2_amt)})
+            stages_s.append({"signal": b2_sig_s, "exec_price": b2_px_s, "amount_krw": float(buy2_amt), "mode": "지표 조건으로 매수"})
     if buy3_choice != "선택 안 함":
         if buy3_mode == "1차 평단가 대비 하락률(%)":
             stages_s.append({"mode": "1차 평단가 대비 하락률(%)", "drop_pct": float(buy3_drop), "amount_krw": float(buy3_amt)})
         elif buy3_rules:
             b3_sig_s, b3_px_s, _ = builtin_combine_rules(df_s, buy3_rules)
-            stages_s.append({"signal": b3_sig_s, "exec_price": b3_px_s, "amount_krw": float(buy3_amt)})
+            stages_s.append({"signal": b3_sig_s, "exec_price": b3_px_s, "amount_krw": float(buy3_amt), "mode": "지표 조건으로 매수"})
+
+    sell_stages_built: list[dict] = []
+    for s_cfg in (sell_stages_payload or []):
+        item_s = dict(s_cfg)
+        s_rules = list(item_s.get("rules") or [])
+        ind_rules = [r for r in s_rules if r.get("mode") == "지표 목표" or "indicator" in r]
+        if ind_rules:
+            s_sig, s_px, _ = builtin_combine_rules(df_s, ind_rules)
+            item_s["signal"] = s_sig
+            item_s["exec_price"] = s_px
+        sell_stages_built.append(item_s)
 
     t_df_s = builtin_run_backtest_multi(
-        df=df_s,
-        buy_stages=stages_s,
-        sell_stages=sell_stages_payload,
-        tp_pct=float(tp_pct),
-        use_tp=bool(use_tp),
-        sl_pct=float(sl_pct),
-        use_sl=bool(use_sl),
-        max_hold_days=int(max_hold),
-        use_max_hold=bool(use_max_hold),
-        fee_pct=float(fee_pct),
+        df=df_s, buy_stages=stages_s, sell_stages=sell_stages_built,
+        tp_pct=float(tp_pct), use_tp=bool(use_tp), sl_pct=float(sl_pct), use_sl=bool(use_sl),
+        max_hold_days=int(max_hold), use_max_hold=bool(use_max_hold), fee_pct=float(fee_pct),
     )
     enriched_s = enrich_trades_with_holding_extremes(t_df_s, df_s)
-    m_s = builtin_calc_trade_metrics(enriched_s)
-    return enriched_s, m_s
+    return enriched_s, builtin_calc_trade_metrics(enriched_s)
 
 
 def run_multi_stock_vertical_table(
-    compare_stocks: list[tuple[str, str, str]],
-    start_str: str,
-    end_str: str,
-    buy1_rules: list[dict],
-    buy1_amt: float,
-    buy2_choice: str,
-    buy2_mode: str,
-    buy2_drop: float,
-    buy2_amt: float,
-    buy2_rules: list[dict],
-    buy3_choice: str,
-    buy3_mode: str,
-    buy3_drop: float,
-    buy3_amt: float,
-    buy3_rules: list[dict],
-    sell_stages_payload: list[dict],
-    tp_pct: float,
-    use_tp: bool,
-    sl_pct: float,
-    use_sl: bool,
-    max_hold: int,
-    use_max_hold: bool,
-    fee_pct: float,
+    compare_stocks: list[tuple[str, str, str]], start_str: str, end_str: str,
+    buy1_rules: list[dict], buy1_amt: float, buy2_choice: str, buy2_mode: str, buy2_drop: float, buy2_amt: float, buy2_rules: list[dict],
+    buy3_choice: str, buy3_mode: str, buy3_drop: float, buy3_amt: float, buy3_rules: list[dict],
+    sell_stages_payload: list[dict], tp_pct: float, use_tp: bool, sl_pct: float, use_sl: bool, max_hold: int, use_max_hold: bool, fee_pct: float,
 ) -> pd.DataFrame:
     rows: list[dict[str, Any]] = []
-
     for c_code, c_name, c_mkt in compare_stocks:
         df_s = load_ohlcv_cached(c_code, start_str, end_str)
         if df_s is None or df_s.empty:
-            rows.append(
-                {
-                    "종목명": c_name,
-                    "시장": c_mkt,
-                    "_code": c_code,
-                    "총 거래횟수": 0,
-                    "익절 횟수": 0,
-                    "손절 횟수": 0,
-                    "승률(%)": 0.0,
-                    "누적 손익률(%)": 0.0,
-                }
-            )
+            rows.append({"종목명": c_name, "시장": c_mkt, "_code": c_code, "총 거래횟수": 0, "익절 횟수": 0, "손절 횟수": 0, "승률(%)": 0.0, "누적 손익률(%)": 0.0})
             continue
-
-        enriched_s, m_s = run_single_stock_backtest(
-            df_s=df_s,
-            buy1_rules=buy1_rules,
-            buy1_amt=buy1_amt,
-            buy2_choice=buy2_choice,
-            buy2_mode=buy2_mode,
-            buy2_drop=buy2_drop,
-            buy2_amt=buy2_amt,
-            buy2_rules=buy2_rules,
-            buy3_choice=buy3_choice,
-            buy3_mode=buy3_mode,
-            buy3_drop=buy3_drop,
-            buy3_amt=buy3_amt,
-            buy3_rules=buy3_rules,
-            sell_stages_payload=sell_stages_payload,
-            tp_pct=tp_pct,
-            use_tp=use_tp,
-            sl_pct=sl_pct,
-            use_sl=use_sl,
-            max_hold=max_hold,
-            use_max_hold=use_max_hold,
-            fee_pct=fee_pct,
-        )
-
+        enriched_s, m_s = run_single_stock_backtest(df_s, buy1_rules, buy1_amt, buy2_choice, buy2_mode, buy2_drop, buy2_amt, buy2_rules, buy3_choice, buy3_mode, buy3_drop, buy3_amt, buy3_rules, sell_stages_payload, tp_pct, use_tp, sl_pct, use_sl, max_hold, use_max_hold, fee_pct)
         tot_c = int(m_s.get("total_trades", 0))
         if enriched_s is not None and not enriched_s.empty and "판정" in enriched_s.columns:
-            tp_c = int((enriched_s["판정"].astype(str) == "익절").sum())
-            sl_c = int((enriched_s["판정"].astype(str) == "손절").sum())
+            tp_c, sl_c = int((enriched_s["판정"].astype(str) == "익절").sum()), int((enriched_s["판정"].astype(str) == "손절").sum())
             if tp_c == 0 and sl_c == 0 and tot_c > 0:
-                tp_c = int(m_s.get("tp_count", m_s.get("win_count", 0)))
-                sl_c = int(m_s.get("sl_count", m_s.get("loss_count", 0)))
+                tp_c, sl_c = int(m_s.get("tp_count", 0)), int(m_s.get("sl_count", 0))
         else:
-            tp_c = int(m_s.get("tp_count", m_s.get("win_count", 0)))
-            sl_c = int(m_s.get("sl_count", m_s.get("loss_count", 0)))
-
-        rows.append(
-            {
-                "종목명": c_name,
-                "시장": c_mkt,
-                "_code": c_code,
-                "총 거래횟수": tot_c,
-                "익절 횟수": tp_c,
-                "손절 횟수": sl_c,
-                "승률(%)": round(float(m_s.get("win_rate", 0.0)), 1),
-                "누적 손익률(%)": round(float(m_s.get("cum_ret", 0.0)), 2),
-            }
-        )
-
+            tp_c, sl_c = int(m_s.get("tp_count", 0)), int(m_s.get("sl_count", 0))
+        rows.append({"종목명": c_name, "시장": c_mkt, "_code": c_code, "총 거래횟수": tot_c, "익절 횟수": tp_c, "손절 횟수": sl_c, "승률(%)": round(float(m_s.get("win_rate", 0.0)), 1), "누적 손익률(%)": round(float(m_s.get("cum_ret", 0.0)), 2)})
     return pd.DataFrame(rows)
 
 
@@ -1790,18 +1454,12 @@ def _act_abbr(action_type: str) -> str:
 
 
 def _timing_abbr(timing: str) -> str:
-    return {
-        "터치 당일 종가": "종가",
-        "터치 다음날 시가": "익일시가",
-        "터치 다음날 종가": "익일종가",
-    }.get(timing, timing)
+    return {"터치 당일 종가": "종가", "종가": "종가", "터치 다음날 시가": "익일시가", "터치 다음날 종가": "익일종가"}.get(timing, timing)
 
 
 def _cci_zone_label(item: dict) -> str:
     if "cci_threshold" in item:
-        thr = float(item.get("cci_threshold", -200.0))
-        op_dir = item.get("cci_dir", "이하")
-        return f"{thr:g} {op_dir}"
+        return f"{float(item.get('cci_threshold', -200.0)):g} {item.get('cci_dir', '이하')}"
     return str(item.get("cci_zone", "-200 이하"))
 
 
@@ -1815,38 +1473,46 @@ def _cci_abbr(item: dict) -> str:
 
 
 def format_rule_item(item: dict) -> str:
+    ma200_tag = " [200MA↑]" if bool(item.get("ma200_filter", False)) else ""
+    tm = item.get("timing", "종가")
     if item.get("entry_type") == "평단가 하락":
-        drop_v = float(item.get("drop_pct", 5.0))
-        tm_v = item.get("timing", "터치 당일 종가")
-        return f"1차평단가 -{drop_v:.1f}% → {tm_v}"
+        return f"1차평단가 -{float(item.get('drop_pct', 5.0)):.1f}% → {tm}"
     ind_n = item.get("indicator", "")
     if ind_n == "켈트너채널":
-        sub_txt = f"EMA{item.get('kc_ema', 20)}/ATR{item.get('kc_atr', 20)}/x{item.get('kc_mult', 2.5):g}"
-        return f"{ind_n}[{item.get('line_choice', '하단선')}] ({sub_txt}) {item.get('action_type', '터치')} → {item.get('timing', '터치 당일 종가')}"
+        return f"켈트너채널[{item.get('line_choice', '하단선')}] (EMA{item.get('kc_ema', 20)}/ATR{item.get('kc_atr', 20)}/x{item.get('kc_mult', 2.5):g}) {item.get('action_type', '터치')}{ma200_tag} → {tm}"
     if ind_n == "엔벨로프":
-        sub_txt = f"{item.get('env_period', 20)}일/{item.get('env_pct', 30.0):g}%"
-        return f"{ind_n}[{item.get('line_choice', '하단선')}] ({sub_txt}) {item.get('action_type', '터치')} → {item.get('timing', '터치 당일 종가')}"
-    sub_txt = f"{item.get('cci_period', 20)}일/{_cci_zone_label(item)}"
-    return f"CCI ({sub_txt}) → {item.get('timing', '터치 당일 종가')}"
+        return f"엔벨로프[{item.get('line_choice', '하단선')}] ({item.get('env_period', 20)}일/{item.get('env_pct', 30.0):g}%) {item.get('action_type', '터치')}{ma200_tag} → {tm}"
+    if ind_n == "TD":
+        m_lbl = "==" if item.get("td_match", "정확히") == "정확히" else ">="
+        return f"TD ({item.get('td_side', '매수')} {m_lbl}{int(item.get('td_bar', 9))}봉){ma200_tag} → {tm}"
+    if ind_n == "RSI":
+        return f"RSI ({int(item.get('rsi_period', 14))}일 {float(item.get('rsi_threshold', 30.0)):g} {item.get('rsi_dir', '이하')}){ma200_tag} → {tm}"
+    if ind_n == "이평선":
+        return f"{item.get('ma_type', 'SMA')}{int(item.get('ma_period', 20))} {item.get('ma_dir', '하향이탈')}{ma200_tag} → {tm}"
+    return f"CCI ({item.get('cci_period', 20)}일/{_cci_zone_label(item)}){ma200_tag} → {tm}"
 
 
 def format_sell_rule_item(item: dict) -> str:
     mode_s = item.get("mode", "익절 목표")
     ratio_s = float(item.get("ratio_pct", 0.0))
     if mode_s == "익절 목표":
-        tp_s = float(item.get("tp_pct", 5.2))
-        return f"비중 {ratio_s:.0f}% · 익절 +{tp_s:.1f}%"
+        return f"비중 {ratio_s:.0f}% · 익절 +{float(item.get('tp_pct', 5.2)):.1f}%"
+    ma200_tag = " [200MA↑]" if bool(item.get("ma200_filter", False)) else ""
     ind_n = item.get("indicator", "켈트너채널")
     if ind_n == "켈트너채널":
-        sub_txt = f"EMA{item.get('kc_ema', 20)}/ATR{item.get('kc_atr', 20)}/x{item.get('kc_mult', 2.5):g}"
-        desc_i = f"{ind_n}[{item.get('line_choice', '상단선')}] ({sub_txt}) {item.get('action_type', '터치')}"
+        desc_i = f"켈트너채널[{item.get('line_choice', '상단선')}] (EMA{item.get('kc_ema', 20)}/ATR{item.get('kc_atr', 20)}/x{item.get('kc_mult', 2.5):g}) {item.get('action_type', '터치')}"
     elif ind_n == "엔벨로프":
-        sub_txt = f"{item.get('env_period', 20)}일/{item.get('env_pct', 30.0):g}%"
-        desc_i = f"{ind_n}[{item.get('line_choice', '상단선')}] ({sub_txt}) {item.get('action_type', '터치')}"
+        desc_i = f"엔벨로프[{item.get('line_choice', '상단선')}] ({item.get('env_period', 20)}일/{item.get('env_pct', 30.0):g}%) {item.get('action_type', '터치')}"
+    elif ind_n == "TD":
+        m_lbl = "==" if item.get("td_match", "정확히") == "정확히" else ">="
+        desc_i = f"TD ({item.get('td_side', '매도')} {m_lbl}{int(item.get('td_bar', 9))}봉)"
+    elif ind_n == "RSI":
+        desc_i = f"RSI ({int(item.get('rsi_period', 14))}일 {float(item.get('rsi_threshold', 70.0)):g} {item.get('rsi_dir', '이상')})"
+    elif ind_n == "이평선":
+        desc_i = f"{item.get('ma_type', 'SMA')}{int(item.get('ma_period', 20))} {item.get('ma_dir', '상향돌파')}"
     else:
-        sub_txt = f"{item.get('cci_period', 20)}일/{_cci_zone_label(item)}"
-        desc_i = f"CCI ({sub_txt})"
-    return f"비중 {ratio_s:.0f}% · {desc_i} → {item.get('timing', '터치 당일 종가')}"
+        desc_i = f"CCI ({item.get('cci_period', 20)}일/{_cci_zone_label(item)})"
+    return f"비중 {ratio_s:.0f}% · {desc_i}{ma200_tag} → {item.get('timing', '종가')}"
 
 
 def _clean_pct_token(val: str) -> str:
@@ -1854,8 +1520,7 @@ def _clean_pct_token(val: str) -> str:
     m = re.search(r"([+-]?\d+(?:\.\d+)?)", s)
     if not m:
         return s
-    num = float(m.group(1))
-    formatted = f"{num:g}"
+    formatted = f"{float(m.group(1)):g}"
     if formatted.startswith("+"):
         formatted = formatted[1:]
     if not formatted.startswith("-") and m.group(0).startswith("-"):
@@ -1864,21 +1529,11 @@ def _clean_pct_token(val: str) -> str:
 
 
 def build_auto_strategy_name(
-    buy1_rules: list[dict],
-    buy2_rules: list[dict],
-    buy3_rules: list[dict],
-    sell1_rules: list[dict],
-    sell2_rules: list[dict],
-    sell3_rules: list[dict],
-    s1_mode: str,
-    s1_ratio: float,
-    s1_tp: float,
-    s2_mode: str,
-    s2_ratio: float,
-    s2_tp: float,
-    s3_mode: str,
-    s3_ratio: float,
-    s3_tp: float,
+    buy1_rules: list[dict], buy2_rules: list[dict], buy3_rules: list[dict],
+    sell1_rules: list[dict], sell2_rules: list[dict], sell3_rules: list[dict],
+    s1_mode: str, s1_ratio: float, s1_tp: float,
+    s2_mode: str, s2_ratio: float, s2_tp: float,
+    s3_mode: str, s3_ratio: float, s3_tp: float,
     existing_names: set[str] | None = None,
 ) -> str:
     b1_ind = [r for r in buy1_rules if r.get("entry_type") != "평단가 하락"]
@@ -1886,28 +1541,38 @@ def build_auto_strategy_name(
         r0 = b1_ind[0]
         ind_n = r0.get("indicator", "")
         act_c = _act_abbr(r0.get("action_type", "터치"))
-        tm_raw = r0.get("timing", "터치 당일 종가")
-        tm_suffix = "" if tm_raw == "터치 당일 종가" else f"_{_timing_abbr(tm_raw)}"
+        tm_raw = r0.get("timing", "종가")
+        tm_suffix = "" if tm_raw in ("종가", "터치 당일 종가") else f"_{_timing_abbr(tm_raw)}"
         if ind_n == "켈트너채널":
             b1_str = f"KC{int(r0.get('kc_ema', 20))}_{_line_abbr(r0.get('line_choice', '하단선'))}_{act_c}{tm_suffix}"
         elif ind_n == "엔벨로프":
             b1_str = f"ENV{int(r0.get('env_period', 20))}_{_line_abbr(r0.get('line_choice', '하단선'))}_{act_c}{tm_suffix}"
+        elif ind_n == "TD":
+            b1_str = f"TD_{r0.get('td_side', '매수')}{int(r0.get('td_bar', 9))}{tm_suffix}"
+        elif ind_n == "RSI":
+            b1_str = f"RSI{int(r0.get('rsi_period', 14))}_{float(r0.get('rsi_threshold', 30.0)):g}{tm_suffix}"
+        elif ind_n == "이평선":
+            b1_str = f"{r0.get('ma_type', 'SMA')}{int(r0.get('ma_period', 20))}_{r0.get('ma_dir', '하향이탈')}{tm_suffix}"
         else:
             b1_str = f"{_cci_abbr(r0)}{tm_suffix}"
     else:
         b1_str = "NONE"
 
-    extra_parts: list[str] = []
-    seen_extra: set[str] = set()
+    extra_parts, seen_extra = [], set()
     for extra_rules in (buy2_rules, buy3_rules):
         for r in extra_rules:
             if r.get("entry_type") == "평단가 하락":
-                raw_drop = abs(float(r.get("drop_pct", 5.0)))
-                token = f"-{raw_drop:g}"
+                token = f"-{abs(float(r.get('drop_pct', 5.0))):g}"
             elif r.get("indicator") == "켈트너채널":
                 token = f"KC_{_line_abbr(r.get('line_choice', '하단선'))}_{_act_abbr(r.get('action_type', '터치'))}"
             elif r.get("indicator") == "엔벨로프":
                 token = f"ENV_{_line_abbr(r.get('line_choice', '하단선'))}_{_act_abbr(r.get('action_type', '터치'))}"
+            elif r.get("indicator") == "TD":
+                token = f"TD_{r.get('td_side', '매수')}{int(r.get('td_bar', 9))}"
+            elif r.get("indicator") == "RSI":
+                token = f"RSI{int(r.get('rsi_period', 14))}_{float(r.get('rsi_threshold', 30.0)):g}"
+            elif r.get("indicator") == "이평선":
+                token = f"{r.get('ma_type', 'SMA')}{int(r.get('ma_period', 20))}"
             elif r.get("indicator") == "CCI":
                 token = _cci_abbr(r)
             else:
@@ -1917,26 +1582,16 @@ def build_auto_strategy_name(
                 seen_extra.add(token)
                 extra_parts.append(token)
 
-    b_body = f"{b1_str}/{'/'.join(extra_parts)}" if extra_parts else b1_str
-    b_body = b_body.replace("%", "")
-    b_tag = f"[B:{b_body}]"
-
-    s_parts: list[str] = []
-    seen_sell: set[str] = set()
-    for s_rules, s_md, s_rt, s_t in [
-        (sell1_rules, s1_mode, s1_ratio, s1_tp),
-        (sell2_rules, s2_mode, s2_ratio, s2_tp),
-        (sell3_rules, s3_mode, s3_ratio, s3_tp),
-    ]:
+    b_tag = f"[B:{(f'{b1_str}/' + '/'.join(extra_parts) if extra_parts else b1_str).replace('%', '')}]"
+    s_parts, seen_sell = [], set()
+    for s_rules, s_md, s_rt, s_t in [(sell1_rules, s1_mode, s1_ratio, s1_tp), (sell2_rules, s2_mode, s2_ratio, s2_tp), (sell3_rules, s3_mode, s3_ratio, s3_tp)]:
         if s_rules:
             for item in s_rules:
-                rt_v = float(item.get("ratio_pct", s_rt))
-                if rt_v <= 0:
+                if float(item.get("ratio_pct", s_rt)) <= 0:
                     continue
                 md_v = item.get("mode", s_md)
                 if md_v == "익절 목표":
-                    tp_clean = _clean_pct_token(str(float(item.get("tp_pct", s_t))))
-                    token = f"TP{tp_clean}"
+                    token = f"TP{_clean_pct_token(str(float(item.get('tp_pct', s_t))))}"
                 else:
                     ind_n = item.get("indicator", "KC")
                     act_c = _act_abbr(item.get("action_type", "터치"))
@@ -1944,6 +1599,12 @@ def build_auto_strategy_name(
                         token = f"KC_{_line_abbr(item.get('line_choice', '상단선'))}_{act_c}"
                     elif ind_n == "엔벨로프":
                         token = f"ENV_{_line_abbr(item.get('line_choice', '상단선'))}_{act_c}"
+                    elif ind_n == "TD":
+                        token = f"TD_{item.get('td_side', '매도')}{int(item.get('td_bar', 9))}"
+                    elif ind_n == "RSI":
+                        token = f"RSI{int(item.get('rsi_period', 14))}_{float(item.get('rsi_threshold', 70.0)):g}"
+                    elif ind_n == "이평선":
+                        token = f"{item.get('ma_type', 'SMA')}{int(item.get('ma_period', 20))}"
                     else:
                         token = _cci_abbr(item)
                 token = token.replace("%", "")
@@ -1951,18 +1612,12 @@ def build_auto_strategy_name(
                     seen_sell.add(token)
                     s_parts.append(token)
         elif s_rt > 0:
-            if s_md == "익절 목표":
-                tp_clean = _clean_pct_token(str(s_t))
-                token = f"TP{tp_clean}"
-            else:
-                token = "IND"
-            token = token.replace("%", "")
+            token = (f"TP{_clean_pct_token(str(s_t))}" if s_md == "익절 목표" else "IND").replace("%", "")
             if token and token not in seen_sell:
                 seen_sell.add(token)
                 s_parts.append(token)
 
-    s_body = "/".join(s_parts).replace("%", "") if s_parts else "AUTO"
-    s_tag = f"[S:{s_body}]"
+    s_tag = f"[S:{'/'.join(s_parts).replace('%', '') if s_parts else 'AUTO'}]"
     base_name = f"{b_tag} {s_tag}".replace("%", "")
     if not existing_names or base_name not in existing_names:
         return base_name
@@ -1973,50 +1628,24 @@ def build_auto_strategy_name(
 
 
 def render_buy_stage_builder(
-    ref_index: pd.Index,
-    ref_close: pd.Series,
-    ref_df: pd.DataFrame,
-    stage_num: int,
-    prefix: str,
-    target_key: str,
-    amt_key: str,
-    choice_key: str,
-    drop_key: str,
-    timing_key: str,
+    ref_index: pd.Index, ref_close: pd.Series, ref_df: pd.DataFrame,
+    stage_num: int, prefix: str, target_key: str, amt_key: str, choice_key: str, drop_key: str, timing_key: str,
 ) -> tuple[str, float, float, str, pd.Series, pd.Series]:
     allow_avg_drop = stage_num >= 2
-    choices = (
-        ["선택 안 함", "평단가 하락", "켈트너채널", "엔벨로프", "CCI"]
-        if allow_avg_drop
-        else ["선택 안 함", "켈트너채널", "엔벨로프", "CCI"]
-    )
+    base_inds = ["켈트너채널", "엔벨로프", "CCI", "TD", "RSI", "이평선"]
+    choices = (["선택 안 함", "평단가 하락"] + base_inds) if allow_avg_drop else (["선택 안 함"] + base_inds)
     default_choice = st.session_state.get(choice_key, "선택 안 함")
     if default_choice not in choices:
         default_choice = "선택 안 함"
 
     cur_amt = float(st.session_state.get(amt_key, DEFAULT_BUY_AMT_KRW))
     cur_drop = float(st.session_state.get(drop_key, 5.0 if stage_num == 2 else 10.0))
-    cur_drop_timing = st.session_state.get(timing_key, "터치 당일 종가")
 
     c_amt, c_sel = st.columns([1.15, 1.35])
     with c_amt:
-        amt_val = float(
-            st.number_input(
-                "금액(원)",
-                min_value=100_000.0,
-                max_value=1_000_000_000.0,
-                value=cur_amt,
-                step=500_000.0,
-                key=amt_key,
-            )
-        )
+        amt_val = float(st.number_input("금액(원)", min_value=100_000.0, max_value=1_000_000_000.0, value=cur_amt, step=500_000.0, key=amt_key))
     with c_sel:
-        selected_entry = st.selectbox(
-            "진입기준",
-            options=choices,
-            index=choices.index(default_choice),
-            key=choice_key,
-        )
+        selected_entry = st.selectbox("진입기준", options=choices, index=choices.index(default_choice), key=choice_key)
 
     sig = pd.Series(False, index=ref_index)
     exec_px_s = ref_close.copy()
@@ -2025,96 +1654,64 @@ def render_buy_stage_builder(
     if selected_entry == "평단가 하락" and allow_avg_drop:
         d1, d2 = st.columns([1.0, 1.45])
         with d1:
-            drop_val = float(
-                st.number_input(
-                    "하락률(%)",
-                    min_value=0.1,
-                    max_value=90.0,
-                    value=cur_drop,
-                    step=0.5,
-                    key=drop_key,
-                )
-            )
+            drop_val = float(st.number_input("하락률(%)", min_value=0.1, max_value=90.0, value=cur_drop, step=0.5, key=drop_key))
         with d2:
-            timing_opts = ["터치 당일 종가", "터치 다음날 시가", "터치 다음날 종가"]
-            drop_timing_val = st.selectbox(
-                "실행시점",
-                timing_opts,
-                index=timing_opts.index(cur_drop_timing if cur_drop_timing in timing_opts else "터치 당일 종가"),
-                key=timing_key,
-            )
-        op_d = st.selectbox("연결", ["AND", "OR"], key=f"{prefix}_drop_op")
+            op_d = st.selectbox("연결", ["AND", "OR"], key=f"{prefix}_drop_op")
         if st.button("+ 조건 추가", key=f"{prefix}_add_drop_btn", use_container_width=True):
-            st.session_state[target_key].append(
-                {
-                    "entry_type": "평단가 하락",
-                    "drop_pct": float(drop_val),
-                    "timing": drop_timing_val,
-                    "op": op_d,
-                }
-            )
+            st.session_state[target_key].append({"entry_type": "평단가 하락", "drop_pct": float(drop_val), "timing": "종가", "op": op_d})
             st.rerun()
 
-    elif selected_entry in ("켈트너채널", "엔벨로프", "CCI"):
+    elif selected_entry in base_inds:
         detail_payload: dict = {"entry_type": "지표", "indicator": selected_entry}
         if selected_entry == "켈트너채널":
             p1, p2, p3 = st.columns(3)
-            with p1:
-                kc_ema = st.number_input("EMA", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_ema")
-            with p2:
-                kc_atr = st.number_input("ATR", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_atr")
-            with p3:
-                kc_mult = st.number_input("배수", min_value=0.1, max_value=10.0, value=2.5, step=0.1, key=f"{prefix}_kc_mult")
+            kc_ema = p1.number_input("EMA", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_ema")
+            kc_atr = p2.number_input("ATR", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_atr")
+            kc_mult = p3.number_input("배수", min_value=0.1, max_value=10.0, value=2.5, step=0.1, key=f"{prefix}_kc_mult")
             detail_payload.update({"kc_ema": int(kc_ema), "kc_atr": int(kc_atr), "kc_mult": float(kc_mult)})
             l1, l2 = st.columns(2)
-            with l1:
-                line_choice = st.selectbox("기준선", ["하단선", "중심선", "상단선"], key=f"{prefix}_line")
-            with l2:
-                action_type = st.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
+            line_choice = l1.selectbox("기준선", ["하단선", "중심선", "상단선"], key=f"{prefix}_line")
+            action_type = l2.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
             detail_payload.update({"line_choice": line_choice, "action_type": action_type})
-
         elif selected_entry == "엔벨로프":
             p1, p2 = st.columns(2)
-            with p1:
-                env_period = st.number_input("기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_env_period")
-            with p2:
-                env_pct = st.number_input("배수(%)", min_value=0.1, max_value=80.0, value=30.0, step=0.5, key=f"{prefix}_env_pct")
+            env_period = p1.number_input("기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_env_period")
+            env_pct = p2.number_input("배수(%)", min_value=0.1, max_value=80.0, value=30.0, step=0.5, key=f"{prefix}_env_pct")
             detail_payload.update({"env_period": int(env_period), "env_pct": float(env_pct)})
             l1, l2 = st.columns(2)
-            with l1:
-                line_choice = st.selectbox("기준선", ["하단선", "중심선", "상단선"], key=f"{prefix}_line")
-            with l2:
-                action_type = st.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
+            line_choice = l1.selectbox("기준선", ["하단선", "중심선", "상단선"], key=f"{prefix}_line")
+            action_type = l2.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
             detail_payload.update({"line_choice": line_choice, "action_type": action_type})
-
+        elif selected_entry == "TD":
+            p1, p2, p3 = st.columns(3)
+            td_side = p1.selectbox("TD방향", ["매수", "매도"], key=f"{prefix}_td_side")
+            td_bar = int(p2.selectbox("진입봉", [9, 10], index=0, key=f"{prefix}_td_bar"))
+            td_match = p3.selectbox("판정", ["정확히", "이상"], key=f"{prefix}_td_match")
+            detail_payload.update({"td_side": td_side, "td_bar": td_bar, "td_match": td_match})
+        elif selected_entry == "RSI":
+            p1, p2, p3 = st.columns([1.0, 1.0, 1.1])
+            rsi_period = p1.number_input("RSI기간", min_value=2, max_value=240, value=2, step=1, key=f"{prefix}_rsi_period")
+            rsi_dir = p2.selectbox("구분", ["이하", "이상"], key=f"{prefix}_rsi_dir")
+            rsi_thr = p3.number_input("기준값", min_value=1.0, max_value=99.0, value=5.0, step=1.0, key=f"{prefix}_rsi_thr")
+            detail_payload.update({"rsi_period": int(rsi_period), "rsi_dir": rsi_dir, "rsi_threshold": float(rsi_thr)})
+        elif selected_entry == "이평선":
+            p1, p2, p3 = st.columns([1.0, 1.0, 1.2])
+            ma_type = p1.selectbox("이평구분", ["SMA", "EMA"], key=f"{prefix}_ma_type")
+            ma_period = p2.number_input("이평기간", min_value=2, max_value=240, value=200, step=1, key=f"{prefix}_ma_period")
+            ma_dir = p3.selectbox("조건", ["이상", "이하", "상향돌파", "하향이탈"], key=f"{prefix}_ma_dir")
+            detail_payload.update({"ma_type": ma_type, "ma_period": int(ma_period), "ma_dir": ma_dir})
         else:
             p1, p2, p3 = st.columns([1.0, 1.0, 1.1])
-            with p1:
-                cci_period = st.number_input("CCI기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_cci_period")
-            with p2:
-                cci_dir = st.selectbox("구분", ["이하", "이상"], key=f"{prefix}_cci_dir")
-            with p3:
-                cci_thr = st.number_input("기준값", min_value=-1000.0, max_value=1000.0, value=-200.0, step=10.0, key=f"{prefix}_cci_thr")
-            cci_zone_str = f"{float(cci_thr):g} {cci_dir}"
-            detail_payload.update(
-                {
-                    "cci_period": int(cci_period),
-                    "cci_dir": cci_dir,
-                    "cci_threshold": float(cci_thr),
-                    "cci_zone": cci_zone_str,
-                    "line_choice": "하단선" if cci_dir == "이하" else "상단선",
-                    "action_type": "터치",
-                }
-            )
+            cci_period = p1.number_input("CCI기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_cci_period")
+            cci_dir = p2.selectbox("구분", ["이하", "이상"], key=f"{prefix}_cci_dir")
+            cci_thr = p3.number_input("기준값", min_value=-1000.0, max_value=1000.0, value=-200.0, step=10.0, key=f"{prefix}_cci_thr")
+            detail_payload.update({"cci_period": int(cci_period), "cci_dir": cci_dir, "cci_threshold": float(cci_thr), "cci_zone": f"{float(cci_thr):g} {cci_dir}"})
 
-        t1, t2 = st.columns([1.45, 1.0])
-        with t1:
-            timing = st.selectbox("실행시점", ["터치 당일 종가", "터치 다음날 시가", "터치 다음날 종가"], key=f"{prefix}_timing")
-        with t2:
-            op = st.selectbox("연결", ["AND", "OR"], key=f"{prefix}_op")
-
+        f1, f2 = st.columns([1.45, 1.0])
+        ma200_filter = bool(f1.checkbox("200일선 이상만 발동", value=False, key=f"{prefix}_ma200"))
+        op = f2.selectbox("연결", ["AND", "OR"], key=f"{prefix}_op")
         if st.button("+ 조건 추가", key=f"{prefix}_add_btn", use_container_width=True):
-            detail_payload.update({"timing": timing, "op": op})
+            detail_payload.update({"timing": "종가", "ma200_filter": ma200_filter, "op": op})
             st.session_state[target_key].append(detail_payload)
             st.rerun()
 
@@ -2126,60 +1723,37 @@ def render_buy_stage_builder(
     for idx_r, item in enumerate(current_rules):
         op_prefix = "" if idx_r == 0 else f"**{item.get('op', 'AND')}** · "
         rc1, rc2 = st.columns([3.6, 1.0])
-        with rc1:
-            st.caption(f"{idx_r + 1}. {op_prefix}{format_rule_item(item)}")
-        with rc2:
-            if st.button("삭제", key=f"{prefix}_del_{idx_r}", use_container_width=True):
-                remove_idx = idx_r
+        rc1.caption(f"{idx_r + 1}. {op_prefix}{format_rule_item(item)}")
+        if rc2.button("삭제", key=f"{prefix}_del_{idx_r}", use_container_width=True):
+            remove_idx = idx_r
     if remove_idx is not None:
         st.session_state[target_key].pop(remove_idx)
         st.rerun()
-
     if st.button("초기화", key=f"{prefix}_clr_btn", use_container_width=True):
         st.session_state[target_key] = []
         st.rerun()
 
     indicator_rules = [r for r in current_rules if r.get("entry_type") != "평단가 하락"]
     drop_rules = [r for r in current_rules if r.get("entry_type") == "평단가 하락"]
-
+    ind_expr = ""
     if indicator_rules and ref_df is not None and not ref_df.empty:
         sig, exec_px_s, ind_expr = builtin_combine_rules(ref_df, indicator_rules)
-    else:
-        ind_expr = ""
-
     if drop_rules:
         last_d = drop_rules[-1]
         drop_val = float(last_d.get("drop_pct", drop_val))
-        drop_expr = f"1차평단가 -{drop_val:.1f}% ({last_d.get('timing', '터치 당일 종가')})"
+        drop_expr = f"1차평단가 -{drop_val:.1f}% (종가)"
     else:
         drop_expr = ""
-
-    if drop_expr and ind_expr:
-        final_expr = f"{drop_expr} + {ind_expr}"
-        final_mode = "1차 평단가 대비 하락률(%)"
-    elif drop_expr:
-        final_expr = drop_expr
-        final_mode = "1차 평단가 대비 하락률(%)"
-    else:
-        final_expr = ind_expr or "미설정"
-        final_mode = "지표 조건으로 매수"
-
+    final_expr = f"{drop_expr} + {ind_expr}" if (drop_expr and ind_expr) else (drop_expr or ind_expr or "미설정")
+    final_mode = "1차 평단가 대비 하락률(%)" if drop_expr else "지표 조건으로 매수"
     st.code(final_expr, language=None)
     return final_mode, amt_val, drop_val, final_expr, sig, exec_px_s
 
 
 def render_sell_stage_builder(
-    ref_index: pd.Index,
-    ref_close: pd.Series,
-    ref_df: pd.DataFrame,
-    prefix: str,
-    target_key: str,
-    default_mode: str,
-    default_ratio: float,
-    default_tp: float,
-    mode_key: str,
-    ratio_key: str,
-    tp_key: str,
+    ref_index: pd.Index, ref_close: pd.Series, ref_df: pd.DataFrame,
+    prefix: str, target_key: str, default_mode: str, default_ratio: float, default_tp: float,
+    mode_key: str, ratio_key: str, tp_key: str,
 ) -> tuple[str, float, float, pd.Series, pd.Series, str]:
     cur_mode = st.session_state.get(mode_key, default_mode)
     if cur_mode not in ("익절 목표", "지표 목표"):
@@ -2188,77 +1762,67 @@ def render_sell_stage_builder(
     cur_tp = float(st.session_state.get(tp_key, default_tp))
 
     sm, sr, stp = st.columns([1.2, 1.0, 1.1])
-    with sm:
-        sell_mode = st.selectbox("매도기준", ["익절 목표", "지표 목표"], index=0 if cur_mode == "익절 목표" else 1, key=mode_key)
-    with sr:
-        sell_ratio = float(st.number_input("비중(%)", min_value=0.0, max_value=100.0, value=cur_ratio, step=5.0, key=ratio_key))
-    with stp:
-        if sell_mode == "익절 목표":
-            sell_tp = float(st.number_input("익절목표(%)", min_value=0.1, max_value=200.0, value=cur_tp, step=0.1, key=tp_key))
-        else:
-            sell_tp = cur_tp
+    sell_mode = sm.selectbox("매도기준", ["익절 목표", "지표 목표"], index=0 if cur_mode == "익절 목표" else 1, key=mode_key)
+    sell_ratio = float(sr.number_input("비중(%)", min_value=0.0, max_value=100.0, value=cur_ratio, step=5.0, key=ratio_key))
+    sell_tp = float(stp.number_input("익절목표(%)", min_value=0.1, max_value=200.0, value=cur_tp, step=0.1, key=tp_key)) if sell_mode == "익절 목표" else cur_tp
 
     ind_sig = pd.Series(False, index=ref_index)
     ind_px = ref_close.copy()
     ind_payload: dict = {}
 
     if sell_mode == "지표 목표":
-        r1_1, r1_2, r1_3 = st.columns(3)
-        with r1_1:
-            ind = st.selectbox("지표", ["켈트너채널", "엔벨로프", "CCI"], key=f"{prefix}_ind")
-        with r1_2:
-            line_choice = st.selectbox("기준선", ["상단선", "중심선", "하단선"], key=f"{prefix}_line")
-        with r1_3:
-            action_type = st.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
-        ind_payload = {"indicator": ind, "line_choice": line_choice, "action_type": action_type}
+        ind = st.selectbox("지표", ["이평선", "RSI", "TD", "켈트너채널", "엔벨로프", "CCI"], key=f"{prefix}_ind")
+        ind_payload = {"indicator": ind}
 
-        if ind == "켈트너채널":
+        if ind == "이평선":
+            p1, p2, p3 = st.columns([1.0, 1.0, 1.2])
+            ma_type = p1.selectbox("이평구분", ["SMA", "EMA"], key=f"{prefix}_ma_type")
+            ma_period = p2.number_input("이평기간", min_value=2, max_value=240, value=5, step=1, key=f"{prefix}_ma_period")
+            ma_dir = p3.selectbox("조건", ["이상", "상향돌파", "하향이탈", "이하"], key=f"{prefix}_ma_dir")
+            ind_payload.update({"ma_type": ma_type, "ma_period": int(ma_period), "ma_dir": ma_dir})
+        elif ind == "RSI":
+            p1, p2, p3 = st.columns([1.0, 1.0, 1.1])
+            rsi_period = p1.number_input("RSI기간", min_value=2, max_value=240, value=14, step=1, key=f"{prefix}_rsi_period")
+            rsi_dir = p2.selectbox("구분", ["이상", "이하"], key=f"{prefix}_rsi_dir")
+            rsi_thr = p3.number_input("기준값", min_value=1.0, max_value=99.0, value=70.0, step=1.0, key=f"{prefix}_rsi_thr")
+            ind_payload.update({"rsi_period": int(rsi_period), "rsi_dir": rsi_dir, "rsi_threshold": float(rsi_thr)})
+        elif ind == "TD":
             p1, p2, p3 = st.columns(3)
-            with p1:
-                kc_ema = st.number_input("EMA", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_ema")
-            with p2:
-                kc_atr = st.number_input("ATR", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_atr")
-            with p3:
-                kc_mult = st.number_input("배수", min_value=0.1, max_value=10.0, value=2.5, step=0.1, key=f"{prefix}_kc_mult")
-            ind_payload.update({"kc_ema": int(kc_ema), "kc_atr": int(kc_atr), "kc_mult": float(kc_mult)})
+            td_side = p1.selectbox("TD방향", ["매도", "매수"], key=f"{prefix}_td_side")
+            td_bar = int(p2.selectbox("진입봉", [9, 10], index=0, key=f"{prefix}_td_bar"))
+            td_match = p3.selectbox("판정", ["정확히", "이상"], key=f"{prefix}_td_match")
+            ind_payload.update({"td_side": td_side, "td_bar": td_bar, "td_match": td_match})
+        elif ind == "켈트너채널":
+            p1, p2, p3 = st.columns(3)
+            kc_ema = p1.number_input("EMA", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_ema")
+            kc_atr = p2.number_input("ATR", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_kc_atr")
+            kc_mult = p3.number_input("배수", min_value=0.1, max_value=10.0, value=2.5, step=0.1, key=f"{prefix}_kc_mult")
+            l1, l2 = st.columns(2)
+            line_choice = l1.selectbox("기준선", ["상단선", "중심선", "하단선"], key=f"{prefix}_line")
+            action_type = l2.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
+            ind_payload.update({"kc_ema": int(kc_ema), "kc_atr": int(kc_atr), "kc_mult": float(kc_mult), "line_choice": line_choice, "action_type": action_type})
         elif ind == "엔벨로프":
             p1, p2 = st.columns(2)
-            with p1:
-                env_period = st.number_input("기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_env_period")
-            with p2:
-                env_pct = st.number_input("배수(%)", min_value=0.1, max_value=80.0, value=30.0, step=0.5, key=f"{prefix}_env_pct")
-            ind_payload.update({"env_period": int(env_period), "env_pct": float(env_pct)})
+            env_period = p1.number_input("기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_env_period")
+            env_pct = p2.number_input("배수(%)", min_value=0.1, max_value=80.0, value=30.0, step=0.5, key=f"{prefix}_env_pct")
+            l1, l2 = st.columns(2)
+            line_choice = l1.selectbox("기준선", ["상단선", "중심선", "하단선"], key=f"{prefix}_line")
+            action_type = l2.selectbox("터치/돌파", ["터치", "돌파"], key=f"{prefix}_act")
+            ind_payload.update({"env_period": int(env_period), "env_pct": float(env_pct), "line_choice": line_choice, "action_type": action_type})
         else:
             p1, p2, p3 = st.columns([1.0, 1.0, 1.1])
-            with p1:
-                cci_period = st.number_input("CCI기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_cci_period")
-            with p2:
-                cci_dir = st.selectbox("구분", ["이상", "이하"], key=f"{prefix}_cci_dir")
-            with p3:
-                cci_thr = st.number_input("기준값", min_value=-1000.0, max_value=1000.0, value=200.0, step=10.0, key=f"{prefix}_cci_thr")
-            cci_zone_str = f"{float(cci_thr):g} {cci_dir}"
-            ind_payload.update(
-                {
-                    "cci_period": int(cci_period),
-                    "cci_dir": cci_dir,
-                    "cci_threshold": float(cci_thr),
-                    "cci_zone": cci_zone_str,
-                }
-            )
+            cci_period = p1.number_input("CCI기간", min_value=2, max_value=240, value=20, step=1, key=f"{prefix}_cci_period")
+            cci_dir = p2.selectbox("구분", ["이상", "이하"], key=f"{prefix}_cci_dir")
+            cci_thr = p3.number_input("기준값", min_value=-1000.0, max_value=1000.0, value=200.0, step=10.0, key=f"{prefix}_cci_thr")
+            ind_payload.update({"cci_period": int(cci_period), "cci_dir": cci_dir, "cci_threshold": float(cci_thr), "cci_zone": f"{float(cci_thr):g} {cci_dir}"})
 
-        t1, t2 = st.columns([1.4, 1.0])
-        with t1:
-            timing = st.selectbox("실행시점", ["터치 당일 종가", "터치 다음날 시가", "터치 다음날 종가"], key=f"{prefix}_timing")
-        with t2:
-            op = st.selectbox("연결", ["AND", "OR"], key=f"{prefix}_op")
-        ind_payload.update({"timing": timing, "op": op})
+        f1, f2 = st.columns([1.4, 1.0])
+        ma200_filter = bool(f1.checkbox("200일선 이상만 발동", value=False, key=f"{prefix}_ma200"))
+        op = f2.selectbox("연결", ["AND", "OR"], key=f"{prefix}_op")
+        ind_payload.update({"timing": "종가", "ma200_filter": ma200_filter, "op": op})
 
     if st.button("+ 매도 조건 추가", key=f"{prefix}_add_sell_btn", use_container_width=True):
-        entry_item = {
-            "mode": sell_mode,
-            "ratio_pct": float(sell_ratio),
-            "tp_pct": float(sell_tp),
-        }
+        entry_item = {"mode": sell_mode, "ratio_pct": float(sell_ratio), "tp_pct": float(sell_tp)}
         if sell_mode == "지표 목표":
             entry_item.update(ind_payload)
         st.session_state[target_key].append(entry_item)
@@ -2270,28 +1834,23 @@ def render_sell_stage_builder(
         for idx_r, item in enumerate(saved_sell_rules):
             op_prefix = "" if idx_r == 0 else f"**{item.get('op', 'AND')}** · "
             rc1, rc2 = st.columns([3.6, 1.0])
-            with rc1:
-                st.caption(f"{idx_r + 1}. {op_prefix}{format_sell_rule_item(item)}")
-            with rc2:
-                if st.button("삭제", key=f"{prefix}_del_{idx_r}", use_container_width=True):
-                    remove_idx = idx_r
+            rc1.caption(f"{idx_r + 1}. {op_prefix}{format_sell_rule_item(item)}")
+            if rc2.button("삭제", key=f"{prefix}_del_{idx_r}", use_container_width=True):
+                remove_idx = idx_r
         if remove_idx is not None:
             st.session_state[target_key].pop(remove_idx)
             st.rerun()
-
         if st.button("초기화", key=f"{prefix}_clr_btn", use_container_width=True):
             st.session_state[target_key] = []
             st.rerun()
-
         last_rule = saved_sell_rules[-1]
         eff_mode = last_rule.get("mode", sell_mode)
         eff_ratio = float(last_rule.get("ratio_pct", sell_ratio))
         eff_tp = float(last_rule.get("tp_pct", sell_tp))
         ind_items = [r for r in saved_sell_rules if r.get("mode") == "지표 목표"]
+        ind_expr = ""
         if ind_items and ref_df is not None and not ref_df.empty:
             ind_sig, ind_px, ind_expr = builtin_combine_rules(ref_df, ind_items)
-        else:
-            ind_expr = ""
         summary_line = " / ".join(format_sell_rule_item(r) for r in saved_sell_rules)
         st.code(summary_line, language=None)
         return eff_mode, eff_ratio, eff_tp, ind_sig, ind_px, ind_expr or summary_line
@@ -2306,48 +1865,18 @@ def render_sell_stage_builder(
 def init_backtest_state() -> None:
     if "saved_strategies" not in st.session_state:
         st.session_state["saved_strategies"] = builtin_load_strategies()
-
-    for k_name in [
-        "bt_buy1_rules",
-        "bt_buy2_rules",
-        "bt_buy3_rules",
-        "bt_sell1_rules",
-        "bt_sell2_rules",
-        "bt_sell3_rules",
-    ]:
+    for k_name in ["bt_buy1_rules", "bt_buy2_rules", "bt_buy3_rules", "bt_sell1_rules", "bt_sell2_rules", "bt_sell3_rules"]:
         if k_name not in st.session_state:
             st.session_state[k_name] = []
-
     defaults = {
-        "bt_buy1_amt": DEFAULT_BUY_AMT_KRW,
-        "bt_buy1_choice": "선택 안 함",
-        "bt_buy2_choice": "선택 안 함",
-        "bt_buy2_mode": "지표 조건으로 매수",
-        "bt_buy2_amt": DEFAULT_BUY_AMT_KRW,
-        "bt_buy2_drop": 5.0,
-        "bt_buy2_drop_timing": "터치 당일 종가",
-        "bt_buy3_choice": "선택 안 함",
-        "bt_buy3_mode": "지표 조건으로 매수",
-        "bt_buy3_amt": DEFAULT_BUY_AMT_KRW,
-        "bt_buy3_drop": 10.0,
-        "bt_buy3_drop_timing": "터치 당일 종가",
-        "bt_sell1_mode": "익절 목표",
-        "bt_sell1_ratio": 100.0,
-        "bt_sell1_tp": 5.2,
-        "bt_sell2_mode": "익절 목표",
-        "bt_sell2_ratio": 0.0,
-        "bt_sell2_tp": 10.0,
-        "bt_sell3_mode": "익절 목표",
-        "bt_sell3_ratio": 0.0,
-        "bt_sell3_tp": 15.0,
-        "bt_use_tp": True,
-        "bt_tp_pct": 5.2,
-        "bt_use_sl": True,
-        "bt_sl_pct": 10.0,
-        "bt_use_max_hold": True,
-        "bt_max_hold": 10,
-        "bt_loaded_strat_name": "",
-        "bt_selected_detail_ticker": "",
+        "bt_buy1_amt": DEFAULT_BUY_AMT_KRW, "bt_buy1_choice": "선택 안 함",
+        "bt_buy2_choice": "선택 안 함", "bt_buy2_mode": "지표 조건으로 매수", "bt_buy2_amt": DEFAULT_BUY_AMT_KRW, "bt_buy2_drop": 5.0, "bt_buy2_drop_timing": "종가",
+        "bt_buy3_choice": "선택 안 함", "bt_buy3_mode": "지표 조건으로 매수", "bt_buy3_amt": DEFAULT_BUY_AMT_KRW, "bt_buy3_drop": 10.0, "bt_buy3_drop_timing": "종가",
+        "bt_sell1_mode": "익절 목표", "bt_sell1_ratio": 100.0, "bt_sell1_tp": 5.2,
+        "bt_sell2_mode": "익절 목표", "bt_sell2_ratio": 0.0, "bt_sell2_tp": 10.0,
+        "bt_sell3_mode": "익절 목표", "bt_sell3_ratio": 0.0, "bt_sell3_tp": 15.0,
+        "bt_use_tp": True, "bt_tp_pct": 5.2, "bt_use_sl": True, "bt_sl_pct": 10.0,
+        "bt_use_max_hold": True, "bt_max_hold": 10, "bt_loaded_strat_name": "", "bt_selected_detail_ticker": "",
     }
     for d_k, d_v in defaults.items():
         if d_k not in st.session_state:
@@ -2357,16 +1886,8 @@ def init_backtest_state() -> None:
 def load_backtest_payload_into_state(payload: dict) -> None:
     if not payload:
         return
-    for r_k in [
-        "bt_buy1_rules",
-        "bt_buy2_rules",
-        "bt_buy3_rules",
-        "bt_sell1_rules",
-        "bt_sell2_rules",
-        "bt_sell3_rules",
-    ]:
+    for r_k in ["bt_buy1_rules", "bt_buy2_rules", "bt_buy3_rules", "bt_sell1_rules", "bt_sell2_rules", "bt_sell3_rules"]:
         st.session_state[r_k] = list(payload.get(r_k, []))
-
     state_updates = {
         "bt_buy1_amt": float(payload.get("bt_buy1_amt", DEFAULT_BUY_AMT_KRW)),
         "bt_buy1_choice": payload.get("bt_buy1_choice", "선택 안 함"),
@@ -2374,12 +1895,12 @@ def load_backtest_payload_into_state(payload: dict) -> None:
         "bt_buy2_mode": payload.get("bt_buy2_mode", "지표 조건으로 매수"),
         "bt_buy2_amt": float(payload.get("bt_buy2_amt", DEFAULT_BUY_AMT_KRW)),
         "bt_buy2_drop": float(payload.get("bt_buy2_drop", 5.0)),
-        "bt_buy2_drop_timing": payload.get("bt_buy2_drop_timing", "터치 당일 종가"),
+        "bt_buy2_drop_timing": payload.get("bt_buy2_drop_timing", "종가"),
         "bt_buy3_choice": payload.get("bt_buy3_choice", "선택 안 함"),
         "bt_buy3_mode": payload.get("bt_buy3_mode", "지표 조건으로 매수"),
         "bt_buy3_amt": float(payload.get("bt_buy3_amt", DEFAULT_BUY_AMT_KRW)),
         "bt_buy3_drop": float(payload.get("bt_buy3_drop", 10.0)),
-        "bt_buy3_drop_timing": payload.get("bt_buy3_drop_timing", "터치 당일 종가"),
+        "bt_buy3_drop_timing": payload.get("bt_buy3_drop_timing", "종가"),
         "bt_sell1_mode": payload.get("bt_sell1_mode", "익절 목표"),
         "bt_sell1_ratio": float(payload.get("bt_sell1_ratio", 100.0)),
         "bt_sell1_tp": float(payload.get("bt_sell1_tp", 5.2)),
@@ -2398,7 +1919,6 @@ def load_backtest_payload_into_state(payload: dict) -> None:
     }
     for k_u, v_u in state_updates.items():
         st.session_state[k_u] = v_u
-
 
 # ==========================================================
 # [1. 지수분석 탭 - 좌측 고정 지수현황표 + 본문 지수 흐름 차트]
@@ -2596,6 +2116,56 @@ if active_tab == "지수분석":
             '<div class="lk-footnote">추세 기준: MA20 &gt; MA60 &gt; MA120 상승 · MA20 &lt; MA60 &lt; MA120 하락 · 그 외 보합</div>',
             unsafe_allow_html=True,
         )
+        st.markdown('<div class="lk-subsec-title">미국 거시지표 현황</div>', unsafe_allow_html=True)
+        neutral_rate = st.number_input(
+            "중립금리(%)",
+            min_value=0.0,
+            max_value=10.0,
+            value=2.50,
+            step=0.25,
+            key="us_macro_neutral_rate",
+        )
+        macro_df, macro_ym = build_us_macro_matrix(neutral_rate=float(neutral_rate))
+        if macro_df.empty:
+            st.caption(macro_ym or "미국 거시지표 데이터를 불러오지 못했습니다.")
+        else:
+            m_cls_map = {
+                "양호": "lk-idx-pos",
+                "완화": "lk-idx-pos",
+                "보통": "lk-idx-flat",
+                "긴축": "lk-idx-neg",
+                "악화": "lk-idx-neg",
+            }
+            m_cols = list(macro_df.columns)
+            th_html = "".join(f"<th>{c}</th>" for c in m_cols)
+            tr_html = []
+            for _, r_m in macro_df.iterrows():
+                is_judge = str(r_m["시점"]) == "판정"
+                tds = []
+                for c in m_cols:
+                    txt = str(r_m[c])
+                    cls = m_cls_map.get(txt, "") if is_judge else ""
+                    cls_attr = f" class='{cls}'" if cls else ""
+                    tds.append(f"<td{cls_attr}>{txt}</td>")
+                tr_html.append(f"<tr>{''.join(tds)}</tr>")
+
+            m_tbl_html = (
+                '<div class="lk-idx-sticky-box" style="position:static;box-shadow:none;">'
+                f'<div class="lk-idx-sticky-title"><span>미국 매크로</span><span class="lk-chart-sub">기준 {macro_ym}</span></div>'
+                '<div style="overflow-x:auto;">'
+                '<table class="lk-idx-mini-tbl">'
+                f"<thead><tr>{th_html}</tr></thead>"
+                f"<tbody>{''.join(tr_html)}</tbody>"
+                "</table></div></div>"
+            )
+            st.markdown(m_tbl_html, unsafe_allow_html=True)
+            st.markdown(
+                '<div class="lk-footnote">'
+                "판정 기준: 기준금리(중립±0.5%p 밖 긴축/완화) · CPI/PPI(&gt;4% 악화) · 채산성(CPI-PPI &lt;=-2%p 악화) · "
+                "실업률(&lt;=6% 양호) · 주택가격 YoY(&gt;=0% 양호) · 장단기금리차(&gt;=0% 양호) · 예대율(&gt;=90% 악화)"
+                "</div>",
+                unsafe_allow_html=True,
+            )
 
     with main_idx:
         with st.expander("지수 흐름 차트", expanded=True):
@@ -2921,24 +2491,29 @@ elif active_tab == "백테스트":
         mult = 2.5
         has_kc = False
         for r in (rules or []):
+            ind_name = str(r.get("indicator", ""))
             txt = str(r)
-            if "KC" in txt or "켈트너" in txt or "Keltner" in txt:
+            if ind_name == "켈트너채널" or "KC" in txt or "켈트너" in txt or "Keltner" in txt:
                 has_kc = True
-                for k in ("ema_len", "ma_len", "length", "period"):
+                for k in ("kc_ema", "ema_len", "ma_len", "length", "period"):
                     if k in r and r[k]:
                         try:
                             ema_len = int(r[k])
                             break
                         except Exception:
                             pass
-                for k in ("atr_len", "atr_period", "mult", "multiplier", "factor"):
+                for k in ("kc_atr", "atr_len", "atr_period"):
                     if k in r and r[k]:
                         try:
-                            val = float(r[k])
-                            if k in ("mult", "multiplier", "factor"):
-                                mult = val
-                            else:
-                                atr_len = int(val)
+                            atr_len = int(r[k])
+                            break
+                        except Exception:
+                            pass
+                for k in ("kc_mult", "mult", "multiplier", "factor"):
+                    if k in r and r[k]:
+                        try:
+                            mult = float(r[k])
+                            break
                         except Exception:
                             pass
         if not has_kc or len(df_s) < max(ema_len, atr_len):
@@ -2958,7 +2533,7 @@ elif active_tab == "백테스트":
             ],
             axis=1,
         ).max(axis=1)
-        atr = tr.rolling(max(1, atr_len)).mean()
+        atr = tr.rolling(max(1, atr_len), min_periods=1).mean()
         lower = mid - mult * atr
         val_last = float(lower.iloc[-1])
         return val_last if pd.notna(val_last) and val_last > 0 else None
@@ -2986,7 +2561,7 @@ elif active_tab == "백테스트":
                 st_num = 1
                 if stage_col is not None:
                     try:
-                        st_num = int(float(last_tr.get(stage_col, 1)))
+                        st_num = int(float(str(last_tr.get(stage_col, 1)).replace("차", "")))
                     except Exception:
                         st_num = 1
                 if st_num <= 1:
@@ -3320,6 +2895,11 @@ elif active_tab == "백테스트":
         start_str = start_date.strftime("%Y-%m-%d")
         end_str = (end_date + timedelta(days=1)).strftime("%Y-%m-%d")
 
+        buy2_amt_eff = float(st.session_state.get("bt_buy2_amt", buy2_amt))
+        buy2_drop_eff = float(st.session_state.get("bt_buy2_drop", buy2_drop))
+        buy3_amt_eff = float(st.session_state.get("bt_buy3_amt", buy3_amt))
+        buy3_drop_eff = float(st.session_state.get("bt_buy3_drop", buy3_drop))
+
         sell_stages_payload: list[dict] = []
         for st_mode, st_ratio, st_tp, st_sig, st_px in [
             (s1_mode, s1_ratio, s1_tp, s1_sig, s1_px),
@@ -3343,12 +2923,12 @@ elif active_tab == "백테스트":
             if st.session_state.get("bt_buy2_choice", "선택 안 함") != "선택 안 함":
                 b_lines.append(
                     f'<div class="lk-line"><span class="lk-pill-buy">2차 매수</span>'
-                    f'<strong>{buy2_amt:,.0f}원</strong> · {buy2_expr}</div>'
+                    f'<strong>{buy2_amt_eff:,.0f}원</strong> · {buy2_expr}</div>'
                 )
             if st.session_state.get("bt_buy3_choice", "선택 안 함") != "선택 안 함":
                 b_lines.append(
                     f'<div class="lk-line"><span class="lk-pill-buy">3차 매수</span>'
-                    f'<strong>{buy3_amt:,.0f}원</strong> · {buy3_expr}</div>'
+                    f'<strong>{buy3_amt_eff:,.0f}원</strong> · {buy3_expr}</div>'
                 )
 
             s_lines = []
@@ -3392,13 +2972,13 @@ elif active_tab == "백테스트":
                             buy1_amt=float(buy1_amt),
                             buy2_choice=st.session_state.get("bt_buy2_choice", "선택 안 함"),
                             buy2_mode=buy2_mode,
-                            buy2_drop=float(buy2_drop),
-                            buy2_amt=float(buy2_amt),
+                            buy2_drop=buy2_drop_eff,
+                            buy2_amt=buy2_amt_eff,
                             buy2_rules=st.session_state.get("bt_buy2_rules", []),
                             buy3_choice=st.session_state.get("bt_buy3_choice", "선택 안 함"),
                             buy3_mode=buy3_mode,
-                            buy3_drop=float(buy3_drop),
-                            buy3_amt=float(buy3_amt),
+                            buy3_drop=buy3_drop_eff,
+                            buy3_amt=buy3_amt_eff,
                             buy3_rules=st.session_state.get("bt_buy3_rules", []),
                             sell_stages_payload=sell_stages_payload,
                             tp_pct=float(tp_pct),
@@ -3458,6 +3038,7 @@ elif active_tab == "백테스트":
             if res_df is None or res_df.empty:
                 st.info(f"전체 {len(stock_items_all)}개 종목이 준비되었습니다. 좌측 '3. 종목 비교 설정'의 **'선택 종목 비교 실행'** 버튼을 눌러 한 번에 조회하세요.")
             else:
+                res_df = res_df.copy()
                 if "상태" not in res_df.columns:
                     res_df["상태"] = res_df["현재 상태"] if "현재 상태" in res_df.columns else "매수대기"
                 if "괴리율" not in res_df.columns:
@@ -3480,17 +3061,9 @@ elif active_tab == "백테스트":
 
                 f_col1, f_col2, f_col3 = st.columns([1.2, 1.3, 1.3])
                 with f_col1:
-                    selected_sector = st.selectbox(
-                        "섹터 구분",
-                        options=sector_options,
-                        key="bt_res_sector_select",
-                    )
+                    selected_sector = st.selectbox("섹터 구분", options=sector_options, key="bt_res_sector_select")
                 with f_col2:
-                    selected_status = st.selectbox(
-                        "상태 구분",
-                        options=status_options,
-                        key="bt_res_status_select",
-                    )
+                    selected_status = st.selectbox("상태 구분", options=status_options, key="bt_res_status_select")
                 with f_col3:
                     sort_pick = st.selectbox(
                         "정렬 기준",
@@ -3521,42 +3094,19 @@ elif active_tab == "백테스트":
                     st.markdown(
                         f"""
                         <div class="lk-kpi-grid" style="grid-template-columns: repeat(5, minmax(0, 1fr));">
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">평균 거래 횟수</div>
-                                <div class="lk-kpi-num">{avg_trades:.1f}회</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">평균 익절 횟수</div>
-                                <div class="lk-kpi-num lk-pos">{avg_tp:.1f}회</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">평균 손절 횟수</div>
-                                <div class="lk-kpi-num lk-neg">{avg_sl:.1f}회</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">평균 승률</div>
-                                <div class="lk-kpi-num lk-pos">{avg_win:.1f}%</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">평균 누적 수익률</div>
-                                <div class="lk-kpi-num {avg_ret_cls}">{avg_ret:+.2f}%</div>
-                            </div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">평균 거래 횟수</div><div class="lk-kpi-num">{avg_trades:.1f}회</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">평균 익절 횟수</div><div class="lk-kpi-num lk-pos">{avg_tp:.1f}회</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">평균 손절 횟수</div><div class="lk-kpi-num lk-neg">{avg_sl:.1f}회</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">평균 승률</div><div class="lk-kpi-num lk-pos">{avg_win:.1f}%</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">평균 누적 수익률</div><div class="lk-kpi-num {avg_ret_cls}">{avg_ret:+.2f}%</div></div>
                         </div>
                         """,
                         unsafe_allow_html=True,
                     )
 
                 show_cols = [
-                    "종목명",
-                    "섹터",
-                    "시장",
-                    "총 거래횟수",
-                    "익절 횟수",
-                    "손절 횟수",
-                    "승률(%)",
-                    "누적 손익률(%)",
-                    "상태",
-                    "괴리율",
+                    "종목명", "섹터", "시장", "총 거래횟수", "익절 횟수", "손절 횟수",
+                    "승률(%)", "누적 손익률(%)", "상태", "괴리율",
                 ]
                 st.caption(
                     f"섹터: {selected_sector} · 상태: {selected_status} · 표시 종목: {len(view_df)}개 / 전체 {len(res_df)}개 · "
@@ -3598,13 +3148,13 @@ elif active_tab == "백테스트":
                 buy1_amt=float(buy1_amt),
                 buy2_choice=st.session_state.get("bt_buy2_choice", "선택 안 함"),
                 buy2_mode=buy2_mode,
-                buy2_drop=float(buy2_drop),
-                buy2_amt=float(buy2_amt),
+                buy2_drop=buy2_drop_eff,
+                buy2_amt=buy2_amt_eff,
                 buy2_rules=st.session_state.get("bt_buy2_rules", []),
                 buy3_choice=st.session_state.get("bt_buy3_choice", "선택 안 함"),
                 buy3_mode=buy3_mode,
-                buy3_drop=float(buy3_drop),
-                buy3_amt=float(buy3_amt),
+                buy3_drop=buy3_drop_eff,
+                buy3_amt=buy3_amt_eff,
                 buy3_rules=st.session_state.get("bt_buy3_rules", []),
                 sell_stages_payload=sell_stages_payload,
                 tp_pct=float(tp_pct),
@@ -3629,22 +3179,10 @@ elif active_tab == "백테스트":
                     st.markdown(
                         f"""
                         <div class="lk-kpi-grid">
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">총 거래 횟수</div>
-                                <div class="lk-kpi-num">{tot_tr}회</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">승률</div>
-                                <div class="lk-kpi-num lk-pos">{win_rt:.1f}%</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">누적 손익률</div>
-                                <div class="lk-kpi-num {cum_cls}">{cum_rt:+.2f}%</div>
-                            </div>
-                            <div class="lk-kpi-cell">
-                                <div class="lk-kpi-lbl">MDD / 손익비</div>
-                                <div class="lk-kpi-num lk-neg">{mdd_v:.2f}% / {payoff_v:.2f}</div>
-                            </div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">총 거래 횟수</div><div class="lk-kpi-num">{tot_tr}회</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">승률</div><div class="lk-kpi-num lk-pos">{win_rt:.1f}%</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">누적 손익률</div><div class="lk-kpi-num {cum_cls}">{cum_rt:+.2f}%</div></div>
+                            <div class="lk-kpi-cell"><div class="lk-kpi-lbl">MDD / 손익비</div><div class="lk-kpi-num lk-neg">{mdd_v:.2f}% / {payoff_v:.2f}</div></div>
                         </div>
                         <div class="lk-footnote">대상 종목: {d_name} ({d_code}) · {d_mkt} · 평균 보유기간: {avg_h_v:.1f}일</div>
                         """,
@@ -3653,11 +3191,7 @@ elif active_tab == "백테스트":
 
                 with st.expander("유효성 평가 분석", expanded=True):
                     if not enriched_d.empty:
-                        diag_d = analyze_strategy_validity(
-                            enriched_d,
-                            current_tp_pct=float(tp_pct),
-                            fee_pct=float(fee_pct),
-                        )
+                        diag_d = analyze_strategy_validity(enriched_d, current_tp_pct=float(tp_pct), fee_pct=float(fee_pct))
                         render_validity_analysis_content(diag_d)
                     else:
                         st.caption("체결된 거래 내역이 없어 유효성 평가 분석을 표시할 수 없습니다.")
@@ -4513,3 +4047,4 @@ if active_tab == "포트폴리오":
                             st.area_chart(pd.DataFrame({"MDD(%)": dd_pct}), height=210, use_container_width=True)
 
     st.stop()
+

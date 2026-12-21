@@ -1,4 +1,4 @@
-# 여기에 backend.py에 들어갈 코드를 붙여넣으세요
+# backend.py (이평선/RSI/TD 지원 + 200일선 필터 + 10봉째 만기청산 충돌 방지 + 복리 폭발 방지 + 매도가 스케일 방어 반영)
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -87,7 +87,8 @@ def _default_strategies() -> dict[str, dict[str, Any]]:
                     "kc_mult": 2.5,
                     "line_choice": "하단선",
                     "action_type": "터치",
-                    "timing": "터치 당일 종가",
+                    "timing": "종가",
+                    "ma200_filter": False,
                     "op": "AND",
                 }
             ],
@@ -102,12 +103,12 @@ def _default_strategies() -> dict[str, dict[str, Any]]:
             "bt_buy2_mode": "지표 조건으로 매수",
             "bt_buy2_amt": DEFAULT_BUY_AMT_KRW,
             "bt_buy2_drop": 5.0,
-            "bt_buy2_drop_timing": "터치 당일 종가",
+            "bt_buy2_drop_timing": "종가",
             "bt_buy3_choice": "선택 안 함",
             "bt_buy3_mode": "지표 조건으로 매수",
             "bt_buy3_amt": DEFAULT_BUY_AMT_KRW,
             "bt_buy3_drop": 10.0,
-            "bt_buy3_drop_timing": "터치 당일 종가",
+            "bt_buy3_drop_timing": "종가",
             "bt_sell1_mode": "익절 목표",
             "bt_sell1_ratio": 100.0,
             "bt_sell1_tp": 5.2,
@@ -615,46 +616,127 @@ def compute_cci(df: pd.DataFrame, period: int = 20) -> pd.Series:
     return ((tp - sma_tp) / denom).fillna(0.0)
 
 
+def compute_rsi(df: pd.DataFrame, period: int = 2) -> pd.Series:
+    close = df["close"].astype(float)
+    n = max(1, int(period))
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta.clip(upper=0.0))
+    avg_gain = gain.ewm(alpha=1.0 / n, adjust=False, min_periods=n).mean()
+    avg_loss = loss.ewm(alpha=1.0 / n, adjust=False, min_periods=n).mean()
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    return rsi.fillna(50.0)
+
+
+def compute_ma(df: pd.DataFrame, period: int = 20, ma_type: str = "SMA") -> pd.Series:
+    close = df["close"].astype(float)
+    n = max(1, int(period))
+    m_t = str(ma_type or "SMA").upper()
+    if m_t == "EMA":
+        return close.ewm(span=n, adjust=False).mean()
+    return close.rolling(window=n, min_periods=n).mean()
+
+
+def compute_td_setup(df: pd.DataFrame) -> pd.DataFrame:
+    close = df["close"].astype(float)
+    c4 = close.shift(4)
+    buy_cnt = np.zeros(len(df), dtype=int)
+    sell_cnt = np.zeros(len(df), dtype=int)
+    b_run = 0
+    s_run = 0
+    c_arr = close.to_numpy()
+    c4_arr = c4.to_numpy()
+    for i in range(len(df)):
+        if i >= 4 and np.isfinite(c4_arr[i]):
+            if c_arr[i] < c4_arr[i]:
+                b_run += 1
+                s_run = 0
+            elif c_arr[i] > c4_arr[i]:
+                s_run += 1
+                b_run = 0
+            else:
+                b_run = 0
+                s_run = 0
+        buy_cnt[i] = b_run
+        sell_cnt[i] = s_run
+    return pd.DataFrame({"td_buy_count": buy_cnt, "td_sell_count": sell_cnt}, index=df.index)
+
+
 def _apply_timing_shift(raw_sig: pd.Series, raw_px: pd.Series, df: pd.DataFrame, timing: str) -> tuple[pd.Series, pd.Series]:
     sig = raw_sig.fillna(False).astype(bool)
-    if timing == "터치 다음날 시가":
+    t_norm = str(timing or "종가").strip()
+    if t_norm in ("터치 다음날 시가", "익일 시가"):
         shifted_sig = sig.shift(1, fill_value=False)
         exec_px = df["open"].astype(float)
-    elif timing == "터치 다음날 종가":
+    elif t_norm in ("터치 다음날 종가", "익일 종가"):
         shifted_sig = sig.shift(1, fill_value=False)
         exec_px = df["close"].astype(float)
     else:
         shifted_sig = sig
-        exec_px = raw_px.astype(float)
+        exec_px = df["close"].astype(float) if raw_px is None else raw_px.astype(float)
     return shifted_sig, exec_px
+
+
+def _resolve_sell_exit_price(df: pd.DataFrame, idx: int, avg_entry: float, stage_cfg: dict[str, Any], fallback_px: float) -> float:
+    px_obj = stage_cfg.get("exec_price")
+    cand_px = fallback_px
+    if px_obj is not None:
+        try:
+            if isinstance(px_obj, pd.Series):
+                aligned = px_obj.reindex(df.index)
+                v = float(aligned.iloc[idx])
+            else:
+                v = float(px_obj[idx])
+            if np.isfinite(v) and v > 0:
+                cand_px = v
+        except Exception:
+            cand_px = fallback_px
+    if avg_entry > 0 and (cand_px > avg_entry * 3.0 or cand_px < avg_entry * 0.2):
+        return fallback_px
+    return cand_px
 
 
 def eval_single_rule(df: pd.DataFrame, rule: dict[str, Any]) -> tuple[pd.Series, pd.Series, str]:
     ind = rule.get("indicator", "켈트너채널")
     line_choice = rule.get("line_choice", "하단선")
     action_type = rule.get("action_type", "터치")
-    timing = rule.get("timing", "터치 당일 종가")
+    timing = rule.get("timing", "종가")
+    use_ma200 = bool(rule.get("ma200_filter", False))
 
     close = df["close"].astype(float)
     prev_close = close.shift(1)
 
-    if ind == "켈트너채널":
-        kc_ema = int(rule.get("kc_ema", 20))
-        kc_atr = int(rule.get("kc_atr", 20))
-        kc_mult = float(rule.get("kc_mult", 2.5))
-        bands = compute_kc(df, kc_ema, kc_atr, kc_mult)
-        line_s = bands[line_choice if line_choice in bands.columns else "하단선"]
-        prev_line = line_s.shift(1)
-        if action_type == "돌파":
-            raw_sig = (close > line_s) & (prev_close <= prev_line)
+    if ind == "이평선":
+        ma_period = int(rule.get("ma_period", 5))
+        ma_type = str(rule.get("ma_type", "SMA")).upper()
+        ma_dir = rule.get("ma_dir", "이상")
+        ma_s = compute_ma(df, ma_period, ma_type)
+        prev_ma = ma_s.shift(1)
+        if ma_dir == "상향돌파":
+            raw_sig = (close >= ma_s) & (prev_close < prev_ma)
+        elif ma_dir == "하향이탈":
+            raw_sig = (close <= ma_s) & (prev_close > prev_ma)
+        elif ma_dir == "이하":
+            raw_sig = close <= ma_s
         else:
-            if line_choice == "하단선":
-                raw_sig = (df["low"].astype(float) <= line_s) | (close <= line_s)
-            elif line_choice == "상단선":
-                raw_sig = (df["high"].astype(float) >= line_s) | (close >= line_s)
-            else:
-                raw_sig = (close - line_s).abs() / line_s.replace(0, np.nan) <= 0.005
-        expr = f"KC({kc_ema},{kc_atr},{kc_mult:g})[{line_choice}] {action_type} ({timing})"
+            raw_sig = close >= ma_s
+        expr = f"{ma_type}{ma_period} {ma_dir} (종가)"
+    elif ind == "RSI":
+        rsi_period = int(rule.get("rsi_period", 2))
+        rsi_thr = float(rule.get("rsi_threshold", 5.0))
+        rsi_dir = rule.get("rsi_dir", "이하")
+        rsi_s = compute_rsi(df, rsi_period)
+        raw_sig = (rsi_s <= rsi_thr) if rsi_dir == "이하" else (rsi_s >= rsi_thr)
+        expr = f"RSI({rsi_period}) {rsi_dir} {rsi_thr:g} (종가)"
+    elif ind == "TD":
+        td_df = compute_td_setup(df)
+        td_side = rule.get("td_side", "매수")
+        td_bar = int(rule.get("td_bar", 9))
+        td_match = rule.get("td_match", "정확히")
+        cnt_s = td_df["td_buy_count"] if td_side == "매수" else td_df["td_sell_count"]
+        raw_sig = (cnt_s == td_bar) if td_match == "정확히" else (cnt_s >= td_bar)
+        expr = f"TD({td_side} {'==' if td_match == '정확히' else '>='}{td_bar}) (종가)"
     elif ind == "엔벨로프":
         env_period = int(rule.get("env_period", 20))
         env_pct = float(rule.get("env_pct", 30.0))
@@ -670,7 +752,24 @@ def eval_single_rule(df: pd.DataFrame, rule: dict[str, Any]) -> tuple[pd.Series,
                 raw_sig = (df["high"].astype(float) >= line_s) | (close >= line_s)
             else:
                 raw_sig = (close - line_s).abs() / line_s.replace(0, np.nan) <= 0.005
-        expr = f"ENV({env_period},{env_pct:g}%)[{line_choice}] {action_type} ({timing})"
+        expr = f"ENV({env_period},{env_pct:g}%)[{line_choice}] {action_type} (종가)"
+    elif ind == "켈트너채널":
+        kc_ema = int(rule.get("kc_ema", 20))
+        kc_atr = int(rule.get("kc_atr", 20))
+        kc_mult = float(rule.get("kc_mult", 2.5))
+        bands = compute_kc(df, kc_ema, kc_atr, kc_mult)
+        line_s = bands[line_choice if line_choice in bands.columns else "하단선"]
+        prev_line = line_s.shift(1)
+        if action_type == "돌파":
+            raw_sig = (close > line_s) & (prev_close <= prev_line)
+        else:
+            if line_choice == "하단선":
+                raw_sig = (df["low"].astype(float) <= line_s) | (close <= line_s)
+            elif line_choice == "상단선":
+                raw_sig = (df["high"].astype(float) >= line_s) | (close >= line_s)
+            else:
+                raw_sig = (close - line_s).abs() / line_s.replace(0, np.nan) <= 0.005
+        expr = f"KC({kc_ema},{kc_atr},{kc_mult:g})[{line_choice}] {action_type} (종가)"
     else:
         cci_period = int(rule.get("cci_period", 20))
         cci_s = compute_cci(df, cci_period)
@@ -686,10 +785,15 @@ def eval_single_rule(df: pd.DataFrame, rule: dict[str, Any]) -> tuple[pd.Series,
 
         if c_dir == "이상":
             raw_sig = (cci_s >= thr) & (prev_cci < thr)
-            expr = f"CCI({cci_period}) >= {thr:g} ({timing})"
+            expr = f"CCI({cci_period}) >= {thr:g} (종가)"
         else:
             raw_sig = (cci_s <= thr) & (prev_cci > thr)
-            expr = f"CCI({cci_period}) <= {thr:g} ({timing})"
+            expr = f"CCI({cci_period}) <= {thr:g} (종가)"
+
+    if use_ma200:
+        ma200_s = compute_ma(df, 200, "SMA")
+        raw_sig = raw_sig & (close >= ma200_s)
+        expr = f"{expr} [200MA↑]"
 
     final_sig, final_px = _apply_timing_shift(raw_sig, close, df, timing)
     return final_sig, final_px, expr
@@ -703,7 +807,7 @@ def combine_rules(df: pd.DataFrame, rules: list[dict[str, Any]]) -> tuple[pd.Ser
     comb_px: pd.Series = df["close"].astype(float).copy()
     expr_parts: list[str] = []
 
-    for idx_r, r in enumerate(rules):
+    for r in rules:
         s_i, p_i, e_i = eval_single_rule(df, r)
         op = r.get("op", "AND")
         if comb_sig is None:
@@ -715,8 +819,7 @@ def combine_rules(df: pd.DataFrame, rules: list[dict[str, Any]]) -> tuple[pd.Ser
                 comb_sig = comb_sig | s_i
             else:
                 comb_sig = comb_sig & s_i
-            comb_px = np.where(s_i, p_i, comb_px)
-            comb_px = pd.Series(comb_px, index=df.index).astype(float)
+            comb_px = pd.Series(np.where(s_i, p_i, comb_px), index=df.index).astype(float)
             expr_parts.append(f"{op} {e_i}")
 
     return comb_sig.fillna(False).astype(bool), comb_px, " ".join(expr_parts)
@@ -753,24 +856,23 @@ def run_backtest_multi(
     stage_filled: set[int] = set()
     partial_sold_stages: set[int] = set()
     realized_cash = 0.0
-    sold_ratio_sum = 0.0
 
     n_bars = len(df)
     dates = df.index
-    opens = df["open"].astype(float).to_numpy()
     highs = df["high"].astype(float).to_numpy()
     lows = df["low"].astype(float).to_numpy()
     closes = df["close"].astype(float).to_numpy()
 
     for i in range(n_bars):
         dt_now = dates[i]
-        o_now, h_now, l_now, c_now = opens[i], highs[i], lows[i], closes[i]
+        h_now, l_now, c_now = highs[i], lows[i], closes[i]
 
         if not in_pos:
-            if bool(b1_sig.iloc[i]) and c_now > 0:
-                px_in = float(b1_px.iloc[i]) if pd.notna(b1_px.iloc[i]) and float(b1_px.iloc[i]) > 0 else c_now
+            if bool(b1_sig.iloc[i]) and np.isfinite(c_now) and c_now > 0:
+                px_in_raw = float(b1_px.iloc[i]) if pd.notna(b1_px.iloc[i]) else c_now
+                px_in = px_in_raw if (np.isfinite(px_in_raw) and px_in_raw > 0) else c_now
                 sh = b1_amt / px_in
-                if sh > 0:
+                if sh > 0 and np.isfinite(sh):
                     in_pos = True
                     entry_idx = i
                     total_shares = sh
@@ -779,7 +881,6 @@ def run_backtest_multi(
                     stage_filled = {0}
                     partial_sold_stages = set()
                     realized_cash = 0.0
-                    sold_ratio_sum = 0.0
             continue
 
         avg_px = total_invested / total_shares if total_shares > 0 else first_entry_price
@@ -799,76 +900,85 @@ def run_backtest_multi(
                     triggered_eb = True
                     px_eb = min(c_now, target_drop_px) if c_now > 0 else target_drop_px
             else:
-                eb_sig_s = eb_cfg["signal"].reindex(df.index).fillna(False).astype(bool)
-                eb_px_s = eb_cfg["exec_price"].reindex(df.index).astype(float)
-                if bool(eb_sig_s.iloc[i]):
-                    triggered_eb = True
-                    px_eb = float(eb_px_s.iloc[i]) if pd.notna(eb_px_s.iloc[i]) and float(eb_px_s.iloc[i]) > 0 else c_now
+                eb_sig_obj = eb_cfg.get("signal")
+                if eb_sig_obj is not None:
+                    eb_sig_s = pd.Series(eb_sig_obj).reindex(df.index).fillna(False).astype(bool)
+                    if bool(eb_sig_s.iloc[i]):
+                        triggered_eb = True
+                        px_eb = _resolve_sell_exit_price(df, i, avg_px, eb_cfg, c_now)
 
-            if triggered_eb and px_eb > 0 and total_shares > 0:
+            if triggered_eb and np.isfinite(px_eb) and px_eb > 0 and total_shares > 0:
                 add_sh = eb_amt / px_eb
                 total_shares += add_sh
                 total_invested += eb_amt
                 avg_px = total_invested / total_shares
                 stage_filled.add(idx_eb)
 
-        for idx_s, s_cfg in enumerate(sell_stages):
-            if idx_s in partial_sold_stages or total_shares <= 0:
-                continue
-            s_mode = s_cfg.get("mode", "익절 목표")
-            s_ratio = min(100.0, max(0.0, float(s_cfg.get("ratio_pct", 0.0))))
-            if s_ratio <= 0:
-                continue
-
-            sell_hit = False
-            s_px = c_now
-            if s_mode == "익절 목표":
-                s_tp = float(s_cfg.get("tp_pct", tp_pct))
-                tgt_px = avg_px * (1.0 + s_tp / 100.0)
-                if h_now >= tgt_px:
-                    sell_hit = True
-                    s_px = tgt_px
-            else:
-                s_sig_s = s_cfg["signal"].reindex(df.index).fillna(False).astype(bool)
-                s_px_s = s_cfg["exec_price"].reindex(df.index).astype(float)
-                if bool(s_sig_s.iloc[i]):
-                    sell_hit = True
-                    s_px = float(s_px_s.iloc[i]) if pd.notna(s_px_s.iloc[i]) and float(s_px_s.iloc[i]) > 0 else c_now
-
-            if sell_hit and s_px > 0:
-                sell_sh = total_shares * (s_ratio / 100.0)
-                if sell_sh > 0:
-                    realized_cash += sell_sh * s_px
-                    total_shares = max(0.0, total_shares - sell_sh)
-                    sold_ratio_sum += s_ratio
-                    partial_sold_stages.add(idx_s)
-
         hold_days = max(1, i - entry_idx)
         exit_reason = ""
         exit_px = c_now
 
-        if total_shares <= 1e-9:
-            exit_reason = "익절"
-            exit_px = avg_px
-        else:
-            if use_tp:
-                tp_target_px = avg_px * (1.0 + float(tp_pct) / 100.0)
-                if h_now >= tp_target_px:
-                    exit_reason = "익절"
-                    exit_px = tp_target_px
-            if not exit_reason and use_sl:
-                sl_target_px = avg_px * (1.0 - float(sl_pct) / 100.0)
-                if l_now <= sl_target_px:
-                    exit_reason = "손절"
-                    exit_px = sl_target_px
-            if not exit_reason and use_max_hold and hold_days >= int(max_hold_days):
+        if i > entry_idx:
+            if use_max_hold and hold_days >= int(max_hold_days):
                 exit_reason = "만기청산"
                 exit_px = c_now
+            else:
+                for idx_s, s_cfg in enumerate(sell_stages):
+                    if idx_s in partial_sold_stages or total_shares <= 0:
+                        continue
+                    s_mode = s_cfg.get("mode", "익절 목표")
+                    s_ratio = min(100.0, max(0.0, float(s_cfg.get("ratio_pct", 0.0))))
+                    if s_ratio <= 0:
+                        continue
 
-        if exit_reason:
+                    sell_hit = False
+                    s_px = c_now
+                    if s_mode == "익절 목표":
+                        s_tp = float(s_cfg.get("tp_pct", tp_pct))
+                        tgt_px = avg_px * (1.0 + s_tp / 100.0)
+                        if h_now >= tgt_px:
+                            sell_hit = True
+                            s_px = tgt_px
+                    else:
+                        s_sig_obj = s_cfg.get("signal")
+                        if s_sig_obj is not None:
+                            s_sig_s = pd.Series(s_sig_obj).reindex(df.index).fillna(False).astype(bool)
+                            if bool(s_sig_s.iloc[i]):
+                                sell_hit = True
+                                s_px = _resolve_sell_exit_price(df, i, avg_px, s_cfg, c_now)
+
+                    if sell_hit and np.isfinite(s_px) and s_px > 0:
+                        if s_ratio >= 99.99:
+                            realized_cash += total_shares * s_px
+                            total_shares = 0.0
+                            exit_reason = "지표매도" if s_mode != "익절 목표" else "익절"
+                            exit_px = s_px
+                            break
+                        sell_sh = total_shares * (s_ratio / 100.0)
+                        if sell_sh > 0:
+                            realized_cash += sell_sh * s_px
+                            total_shares = max(0.0, total_shares - sell_sh)
+                            partial_sold_stages.add(idx_s)
+
+                if not exit_reason:
+                    if total_shares <= 1e-9:
+                        exit_reason = "익절"
+                        exit_px = avg_px
+                    elif use_tp:
+                        tp_target_px = avg_px * (1.0 + float(tp_pct) / 100.0)
+                        if h_now >= tp_target_px:
+                            exit_reason = "익절"
+                            exit_px = tp_target_px
+                    if not exit_reason and use_sl:
+                        sl_target_px = avg_px * (1.0 - float(sl_pct) / 100.0)
+                        if l_now <= sl_target_px:
+                            exit_reason = "손절"
+                            exit_px = sl_target_px
+
+        if exit_reason and total_invested > 0 and np.isfinite(exit_px) and exit_px > 0:
             total_proceeds = realized_cash + (total_shares * exit_px)
-            gross_pnl_pct = ((total_proceeds - total_invested) / total_invested * 100.0) if total_invested > 0 else 0.0
-            net_pnl_pct = gross_pnl_pct - float(fee_pct)
+            gross_pnl_pct = ((total_proceeds - total_invested) / total_invested * 100.0)
+            net_pnl_pct = float(np.clip(gross_pnl_pct - float(fee_pct), -99.99, 9999.0))
             verdict = "익절" if net_pnl_pct > 0 else ("손절" if exit_reason == "손절" or net_pnl_pct < 0 else "보합")
 
             trades.append(
@@ -907,18 +1017,41 @@ def calc_trade_metrics(trades_df: pd.DataFrame) -> dict[str, float]:
             "payoff_ratio": 0.0,
         }
 
-    pnl = pd.to_numeric(trades_df["손익률(%)"], errors="coerce").dropna()
-    total_trades = len(pnl)
-    tp_count = int((trades_df["청산사유"] == "익절").sum()) if "청산사유" in trades_df.columns else int((pnl > 0).sum())
-    sl_count = int((trades_df["청산사유"] == "손절").sum()) if "청산사유" in trades_df.columns else int((pnl < 0).sum())
-    wins = pnl[pnl > 0]
-    losses = pnl[pnl < 0]
+    pnl_all = pd.to_numeric(trades_df["손익률(%)"], errors="coerce").dropna()
+    pnl_all = pnl_all[np.isfinite(pnl_all)]
+    total_trades = len(pnl_all)
+    if total_trades == 0:
+        return {
+            "total_trades": 0,
+            "tp_count": 0,
+            "sl_count": 0,
+            "win_rate": 0.0,
+            "cum_ret": 0.0,
+            "avg_hold": 0.0,
+            "mdd": 0.0,
+            "payoff_ratio": 0.0,
+        }
+
+    tp_count = int((trades_df["청산사유"] == "익절").sum()) if "청산사유" in trades_df.columns else int((pnl_all > 0).sum())
+    sl_count = int((trades_df["청산사유"] == "손절").sum()) if "청산사유" in trades_df.columns else int((pnl_all < 0).sum())
+    wins = pnl_all[pnl_all > 0]
+    losses = pnl_all[pnl_all < 0]
 
     win_rate = float((len(wins) / total_trades) * 100.0) if total_trades > 0 else 0.0
-    eq = (1.0 + pnl / 100.0).cumprod()
-    cum_ret = float((eq.iloc[-1] - 1.0) * 100.0) if not eq.empty else 0.0
-    dd = (eq - eq.cummax()) / eq.cummax().replace(0, np.nan) * 100.0
-    mdd = float(dd.min()) if not dd.empty else 0.0
+
+    pnl_safe = pnl_all.clip(lower=-99.0, upper=900.0)
+    factors = np.clip(1.0 + pnl_safe.to_numpy(dtype=float) / 100.0, 0.01, 10.0)
+    eq_arr = np.cumprod(factors)
+    eq_arr = np.where(np.isfinite(eq_arr), eq_arr, 1.0)
+    eq = pd.Series(eq_arr)
+
+    cum_ret_raw = float((eq.iloc[-1] - 1.0) * 100.0) if not eq.empty else 0.0
+    cum_ret = float(np.clip(cum_ret_raw, -99.99, 999999.0)) if np.isfinite(cum_ret_raw) else 0.0
+
+    peak = eq.cummax().replace(0, np.nan)
+    dd = (eq - peak) / peak * 100.0
+    dd_clean = dd[np.isfinite(dd)]
+    mdd = float(np.clip(dd_clean.min(), -100.0, 0.0)) if not dd_clean.empty else 0.0
 
     avg_hold = float(pd.to_numeric(trades_df["보유기간(일)"], errors="coerce").mean()) if "보유기간(일)" in trades_df.columns else 0.0
     avg_win = float(wins.mean()) if not wins.empty else 0.0
