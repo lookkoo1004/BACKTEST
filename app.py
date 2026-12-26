@@ -673,37 +673,32 @@ def builtin_get_stocks() -> list[tuple[str, str, str]]:
             pass
     return list(DEFAULT_STOCK_UNIVERSE)
 
+@st.cache_resource
+def _gs_sheet():
+    import gspread
+    gc = gspread.service_account_from_dict(dict(st.secrets["gcp_service_account"]))
+    return gc.open_by_key(st.secrets["SHEET_ID"]).sheet1
+
+def gs_load(key):
+    ws = _gs_sheet()
+    cell = ws.find(key, in_column=1)
+    return json.loads(ws.cell(cell.row, 2).value) if cell else None
+
+def gs_save(key, data):
+    ws = _gs_sheet()
+    text = json.dumps(data, ensure_ascii=False, default=str)
+    cell = ws.find(key, in_column=1)
+    if cell:
+        ws.update_cell(cell.row, 2, text)
+    else:
+        ws.append_row([key, text], value_input_option="RAW")
 
 def builtin_load_strategies() -> dict[str, Any]:
-    if _ext_backend is not None and callable(getattr(_ext_backend, "load_strategies_from_disk", None)):
-        try:
-            d = _ext_backend.load_strategies_from_disk()
-            if isinstance(d, dict) and d:
-                return dict(d)
-        except Exception:
-            pass
-    if os.path.exists(STRATEGIES_FILE):
-        try:
-            with open(STRATEGIES_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    return data
-        except Exception:
-            pass
-    return {}
+    return gs_load("strategies") or {}
 
 
 def builtin_save_strategies(data: dict[str, Any]) -> None:
-    if _ext_backend is not None and callable(getattr(_ext_backend, "save_strategies_to_disk", None)):
-        try:
-            _ext_backend.save_strategies_to_disk(data)
-        except Exception:
-            pass
-    try:
-        with open(STRATEGIES_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    gs_save("strategies", data)
 
 
 def render_lk_line_chart(df_lines: pd.DataFrame, height: int = 420, yaxis_suffix: str = "%", fill_zero: bool = False, key: str | None = None) -> None:
@@ -3392,60 +3387,15 @@ def _reb_merged_universe() -> list[tuple[str, str, str]]:
 
 
 def _load_reb_portfolios() -> dict[str, Any]:
-    data: dict[str, Any] | None = None
-    if os.path.exists(REB_PORTFOLIOS_FILE):
-        try:
-            with open(REB_PORTFOLIOS_FILE, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-            if isinstance(loaded, dict) and loaded:
-                data = loaded
-        except Exception:
-            data = None
-    if data is None:
-        data = {
-            "기본 계좌": {
-                "cash": 0.0,
-                "holdings": [
-                    {
-                        "종목명": "TIGER 미국나스닥100",
-                        "코드": "133690",
-                        "거래일": date.today().strftime("%Y-%m-%d"),
-                        "평단가": 140000.0,
-                        "수량": 50.0,
-                        "목표비중": 40.0,
-                    },
-                    {
-                        "종목명": "KIWOOM 국고채10년",
-                        "코드": "148070",
-                        "거래일": date.today().strftime("%Y-%m-%d"),
-                        "평단가": 112000.0,
-                        "수량": 80.0,
-                        "목표비중": 35.0,
-                    },
-                    {
-                        "종목명": "ACE KRX금현물",
-                        "코드": "411060",
-                        "거래일": date.today().strftime("%Y-%m-%d"),
-                        "평단가": 16000.0,
-                        "수량": 200.0,
-                        "목표비중": 25.0,
-                    },
-                ],
-            }
-        }
+    data = gs_load("portfolios") or {"기본 계좌": {"cash": 0.0, "holdings": []}}
     for payload in data.values():
-        if isinstance(payload, dict):
-            for row in payload.get("holdings", []):
-                row["코드"] = _reb_normalize_code(row.get("코드", ""), row.get("종목명", ""))
+        for row in payload.get("holdings", []):
+            row["코드"] = _reb_normalize_code(row.get("코드", ""), row.get("종목명", ""))
     return data
 
 
 def _save_reb_portfolios(data: dict[str, Any]) -> None:
-    try:
-        with open(REB_PORTFOLIOS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    gs_save("portfolios", data)
 
 
 def _reb_fetch_price(code: str, fallback_px: float, name: str = "") -> float:
