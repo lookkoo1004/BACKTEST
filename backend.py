@@ -19,7 +19,7 @@ LEADER_MIN_CHG_PCT = 5.0
 STRATEGIES_FILE = "lk_saved_strategies.json"
 ALLOC_STRATEGIES_FILE = "lk_alloc_saved_strategies.json"
 
-INDEX_UNIVERSE: list[dict[str, str]] = [
+INDEX_UNIVERSE: list[dict[str,ㅁ str]] = [
     {"key": "KOSPI", "label": "코스피", "group": "국내증시", "yf_ticker": "^KS11", "krx_code": "KOSPI", "unit": "pt"},
     {"key": "KOSDAQ", "label": "코스닥", "group": "국내증시", "yf_ticker": "^KQ11", "krx_code": "KOSDAQ", "unit": "pt"},
     {"key": "SP500", "label": "S&P 500", "group": "해외증시", "yf_ticker": "^GSPC", "krx_code": "", "unit": "pt"},
@@ -884,41 +884,50 @@ def run_backtest_multi(
             continue
 
         avg_px = total_invested / total_shares if total_shares > 0 else first_entry_price
+        bought_this_bar = False
 
-        for idx_eb, eb_cfg in enumerate(extra_buys, start=1):
-            if idx_eb in stage_filled:
-                continue
-            eb_mode = eb_cfg.get("mode", "지표 조건으로 매수")
-            eb_amt = float(eb_cfg.get("amount_krw", DEFAULT_BUY_AMT_KRW))
-            triggered_eb = False
-            px_eb = c_now
+        if i > entry_idx:
+            for idx_eb, eb_cfg in enumerate(extra_buys, start=1):
+                if idx_eb in stage_filled:
+                    continue
+                eb_mode = eb_cfg.get("mode", "지표 조건으로 매수")
+                eb_amt = float(eb_cfg.get("amount_krw", DEFAULT_BUY_AMT_KRW))
+                triggered_eb = False
+                px_eb = c_now
 
-            if eb_mode == "1차 평단가 대비 하락률(%)":
-                drop_p = float(eb_cfg.get("drop_pct", 5.0))
-                target_drop_px = first_entry_price * (1.0 - drop_p / 100.0)
-                if l_now <= target_drop_px:
-                    triggered_eb = True
-                    px_eb = min(c_now, target_drop_px) if c_now > 0 else target_drop_px
-            else:
-                eb_sig_obj = eb_cfg.get("signal")
-                if eb_sig_obj is not None:
-                    eb_sig_s = pd.Series(eb_sig_obj).reindex(df.index).fillna(False).astype(bool)
-                    if bool(eb_sig_s.iloc[i]):
+                if eb_mode == "1차 평단가 대비 하락률(%)":
+                    drop_p = float(eb_cfg.get("drop_pct", 5.0))
+                    ref_mode = eb_cfg.get("ref_price", "first_entry_px")
+                    ref_px = avg_px if (ref_mode == "avg_px" and total_shares > 0) else first_entry_price
+                    target_drop_px = ref_px * (1.0 - drop_p / 100.0)
+                    trigger_on = eb_cfg.get("trigger_on", "close")
+                    exec_mode = eb_cfg.get("exec_price_mode", "close")
+
+                    cond_hit = (c_now <= target_drop_px) if trigger_on == "close" else (l_now <= target_drop_px)
+                    if np.isfinite(c_now) and c_now > 0 and cond_hit:
                         triggered_eb = True
-                        px_eb = _resolve_sell_exit_price(df, i, avg_px, eb_cfg, c_now)
+                        px_eb = c_now if exec_mode == "close" else min(c_now, target_drop_px)
+                else:
+                    eb_sig_obj = eb_cfg.get("signal")
+                    if eb_sig_obj is not None:
+                        eb_sig_s = pd.Series(eb_sig_obj).reindex(df.index).fillna(False).astype(bool)
+                        if bool(eb_sig_s.iloc[i]):
+                            triggered_eb = True
+                            px_eb = _resolve_sell_exit_price(df, i, avg_px, eb_cfg, c_now)
 
-            if triggered_eb and np.isfinite(px_eb) and px_eb > 0 and total_shares > 0:
-                add_sh = eb_amt / px_eb
-                total_shares += add_sh
-                total_invested += eb_amt
-                avg_px = total_invested / total_shares
-                stage_filled.add(idx_eb)
+                if triggered_eb and np.isfinite(px_eb) and px_eb > 0 and total_shares > 0:
+                    add_sh = eb_amt / px_eb
+                    total_shares += add_sh
+                    total_invested += eb_amt
+                    avg_px = total_invested / total_shares
+                    stage_filled.add(idx_eb)
+                    bought_this_bar = True
 
         hold_days = max(1, i - entry_idx)
         exit_reason = ""
         exit_px = c_now
 
-        if i > entry_idx:
+        if i > entry_idx and not bought_this_bar:
             if use_max_hold and hold_days >= int(max_hold_days):
                 exit_reason = "만기청산"
                 exit_px = c_now
@@ -969,7 +978,7 @@ def run_backtest_multi(
                         if h_now >= tp_target_px:
                             exit_reason = "익절"
                             exit_px = tp_target_px
-                    if not exit_reason and use_sl:
+                    if not exit_reason and bool(use_sl) and float(sl_pct) > 0:
                         sl_target_px = avg_px * (1.0 - float(sl_pct) / 100.0)
                         if l_now <= sl_target_px:
                             exit_reason = "손절"
