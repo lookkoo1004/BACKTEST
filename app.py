@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import streamlit as st
+import analysis
 
 def _kst_today() -> date:
     return (datetime.now(timezone.utc) + timedelta(hours=9)).date()
@@ -483,7 +484,7 @@ DEFAULT_STOCK_UNIVERSE: list[tuple[str, str, str]] = [
     ("207940", "삼성바이오로직스", "KOSPI"),
     ("068270", "셀트리온", "KOSPI"),
     ("196170", "알테오젠", "KOSDAQ"),
-    ("000250", "삼천당제약", "KOSPI"),
+    ("000250", "삼천당제약", "KOSDAQ"),
     ("326030", "SK바이오팜", "KOSPI"),
     ("000100", "유한양행", "KOSPI"),
     ("298380", "에이비엘바이오", "KOSDAQ"),
@@ -3049,6 +3050,7 @@ elif active_tab == "백테스트":
             if run_side_btn:
                 prog_bar = st.progress(0.0, text="94종목 백테스트 계산 중...")
                 all_rows: list[dict[str, Any]] = []
+                all_trades = []
                 total_n = len(stock_items_all)
                 b1_rules_cur = st.session_state.get("bt_buy1_rules", [])
                 for idx_c, (c_code, c_name, c_mkt) in enumerate(stock_items_all, start=1):
@@ -3087,6 +3089,8 @@ elif active_tab == "백테스트":
                             tp_c = int(m_s.get("tp_count", 0))
                             sl_c = int(m_s.get("sl_count", 0))
                         st_lbl, gap_lbl, gap_num = _infer_stock_status_and_gap(df_s, enriched_s, b1_rules_cur)
+                        if enriched_s is not None and not enriched_s.empty:
+                            all_trades.append(enriched_s.assign(종목명=c_name, 코드=c_code))
                         all_rows.append(
                             {
                                 "종목명": c_name,
@@ -3123,6 +3127,7 @@ elif active_tab == "백테스트":
                     prog_bar.progress(idx_c / total_n, text=f"백테스트 계산 중... ({idx_c}/{total_n}: {c_name})")
                 prog_bar.empty()
                 st.session_state["bt_multi_vertical_df"] = pd.DataFrame(all_rows)
+                st.session_state["bt_all_trades"] = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
 
             res_df = st.session_state.get("bt_multi_vertical_df")
             if res_df is None or res_df.empty:
@@ -3225,6 +3230,7 @@ elif active_tab == "백테스트":
                         st.session_state["bt_selected_detail_ticker"] = str(view_df.iloc[r_idx]["_code"])
 
         picked_detail_code = st.session_state.get("bt_selected_detail_ticker", "")
+        analysis.render(st.session_state.get("bt_all_trades"), load_ohlcv_cached, end_str)
         if picked_detail_code:
             detail_meta = next(
                 (item for item in stock_items_all if item[0] == picked_detail_code),
