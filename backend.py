@@ -855,7 +855,7 @@ def run_backtest_multi(
     trades: list[dict[str, Any]] = []
     in_pos = False
     entry_idx = 0
-    total_shares = total_invested = realized_cash = avg_price = 0.0
+    total_shares = total_invested = realized_cash = avg_price = first_px = 0.0
     stage_filled: set[int] = set()
     partial_sold: set[int] = set()
 
@@ -894,7 +894,7 @@ def run_backtest_multi(
                 entry_idx = i
                 total_shares = b1_amt / px_in
                 total_invested = b1_amt
-                avg_price = px_in
+                avg_price = first_px = px_in
                 realized_cash = 0.0
                 stage_filled = {0}
                 partial_sold = set()
@@ -903,47 +903,44 @@ def run_backtest_multi(
         exit_reason = ""
         exit_px = c_now
 
-        # 1) 손절을 가장 먼저 확인. 갭하락이면 시가에 체결
-        if use_sl and float(sl_pct) > 0:
+        # 1) 추가 매수 먼저
+        bought = False
+        for idx_eb, eb_cfg in enumerate(extra_buys, start=1):
+            if idx_eb in stage_filled:
+                continue
+            hit = False
+            px_eb = c_now
+            if eb_cfg.get("mode") == "1차 평단가 대비 하락률(%)":
+                ref = avg_price if eb_cfg.get("ref_price") == "avg_px" else first_px
+                target = ref * (1.0 - float(eb_cfg.get("drop_pct", 5.0)) / 100.0)
+                if eb_cfg.get("trigger_on", "close") == "close":
+                    hit = c_now <= target
+                else:
+                    hit = l_now <= target
+                if eb_cfg.get("exec_price_mode", "close") != "close":
+                    px_eb = min(c_now, target)
+            elif eb_cfg.get("signal") is not None:
+                sig_s = pd.Series(eb_cfg["signal"]).reindex(df.index).fillna(False).astype(bool)
+                if bool(sig_s.iloc[i]):
+                    hit = True
+                    px_eb = _resolve_sell_exit_price(df, i, avg_price, eb_cfg, c_now)
+
+            if hit and np.isfinite(px_eb) and px_eb > 0:
+                eb_amt = float(eb_cfg.get("amount_krw", DEFAULT_BUY_AMT_KRW))
+                add_sh = eb_amt / px_eb
+                avg_price = (avg_price * total_shares + eb_amt) / (total_shares + add_sh)
+                total_shares += add_sh
+                total_invested += eb_amt
+                stage_filled.add(idx_eb)
+                bought = True
+
+        # 2) 추가 매수가 없는 날만 청산 확인
+        if not bought:
             sl_px = avg_price * (1.0 - float(sl_pct) / 100.0)
-            if l_now <= sl_px:
+            if use_sl and float(sl_pct) > 0 and l_now <= sl_px:
                 exit_reason = "손절"
                 exit_px = min(o_now, sl_px) if o_now > 0 else sl_px
-
-        # 2) 추가 매수
-        bought = False
-        if not exit_reason:
-            for idx_eb, eb_cfg in enumerate(extra_buys, start=1):
-                if idx_eb in stage_filled:
-                    continue
-                hit = False
-                px_eb = c_now
-                if eb_cfg.get("mode") == "1차 평단가 대비 하락률(%)":
-                    target = avg_price * (1.0 - float(eb_cfg.get("drop_pct", 5.0)) / 100.0)
-                    if eb_cfg.get("trigger_on", "close") == "close":
-                        hit = c_now <= target
-                    else:
-                        hit = l_now <= target
-                    if eb_cfg.get("exec_price_mode", "close") != "close":
-                        px_eb = min(c_now, target)
-                elif eb_cfg.get("signal") is not None:
-                    sig_s = pd.Series(eb_cfg["signal"]).reindex(df.index).fillna(False).astype(bool)
-                    if bool(sig_s.iloc[i]):
-                        hit = True
-                        px_eb = _resolve_sell_exit_price(df, i, avg_price, eb_cfg, c_now)
-
-                if hit and np.isfinite(px_eb) and px_eb > 0:
-                    eb_amt = float(eb_cfg.get("amount_krw", DEFAULT_BUY_AMT_KRW))
-                    add_sh = eb_amt / px_eb
-                    avg_price = (avg_price * total_shares + eb_amt) / (total_shares + add_sh)
-                    total_shares += add_sh
-                    total_invested += eb_amt
-                    stage_filled.add(idx_eb)
-                    bought = True
-
-        # 3) 만기청산 → 매도 조건 → 공통 익절
-        if not exit_reason and not bought:
-            if use_max_hold and i - entry_idx >= int(max_hold_days):
+            elif use_max_hold and i - entry_idx >= int(max_hold_days):
                 exit_reason = "만기청산"
             else:
                 for idx_s, s_cfg in enumerate(sell_stages):
@@ -982,7 +979,6 @@ def run_backtest_multi(
             trades.append(make_row(i, exit_px, exit_reason))
             in_pos = False
 
-    # 4) 아직 청산하지 않은 거래도 표시
     if in_pos:
         trades.append(make_row(len(df) - 1, closes[-1], "보유중"))
 
