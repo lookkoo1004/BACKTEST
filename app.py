@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import importlib
 import json
 import os
@@ -7,6 +7,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+def _kst_today() -> date:
+    return (datetime.now(timezone.utc) + timedelta(hours=9)).date()
 
 try:
     import yfinance as yf
@@ -23,6 +26,16 @@ def _get_backend_attr(name: str, default: Any = None) -> Any:
     if _ext_backend is not None and hasattr(_ext_backend, name):
         return getattr(_ext_backend, name)
     return default
+
+BT_EVAL_SINGLE_RULE = _get_backend_attr("eval_single_rule")
+BT_COMBINE_RULES = _get_backend_attr("combine_rules")
+BT_RUN_BACKTEST_MULTI = _get_backend_attr("run_backtest_multi")
+BT_COMPUTE_MA = _get_backend_attr("compute_ma")
+BT_COMPUTE_RSI = _get_backend_attr("compute_rsi")
+BT_COMPUTE_TD_SETUP = _get_backend_attr("compute_td_setup")
+BT_COMPUTE_KC = _get_backend_attr("compute_kc")
+BT_COMPUTE_ENV = _get_backend_attr("compute_env")
+BT_COMPUTE_CCI = _get_backend_attr("compute_cci")
 
 BT_EVAL_SINGLE_RULE = _get_backend_attr("eval_single_rule")
 BT_COMBINE_RULES = _get_backend_attr("combine_rules")
@@ -581,7 +594,7 @@ INDEX_UNIVERSE = [
 ]
 
 ALLOC_ETF_CATALOG = {
-    "주식": [("SPY", "SPY · S&P 500 ETF"), ("QQQ", "QQQ · Nasdaq 100 ETF"), ("IWM", "IWM · Russell 2000 ETF"), ("069500", "069500 · KODEX 200")],
+    "주식": [("SPY", "SPY · S&P 500 ETF"), ("QQQ", "QQQ · Nasdaq 100 ETF"), ("IWM", "IWM · Russell 2000 ETF"), ("069500", "069500 · KODEX 200"), ("IWD", "IWD · Russell 1000 Value ETF")],
     "채권": [("IEF", "IEF · 7-10Y Treasury ETF"), ("TLT", "TLT · 20Y+ Treasury ETF"), ("SHY", "SHY · 1-3Y Treasury ETF"), ("BND", "BND · Total Bond ETF")],
     "대체자산": [("GLD", "GLD · Gold ETF"), ("SLV", "SLV · Silver ETF"), ("USO", "USO · Crude Oil ETF"), ("BTC-USD", "BTC-USD · Bitcoin")],
 }
@@ -647,7 +660,7 @@ def builtin_fetch_ohlcv(ticker: str, start_str: str, end_str: str) -> pd.DataFra
                     return df_y[["open", "high", "low", "close", "volume"]].dropna().sort_index()
         except Exception:
             pass
-    return _synthetic_ohlcv(ticker, start_str, end_str)
+    return pd.DataFrame()
 
 
 def builtin_get_stocks() -> list[tuple[str, str, str]]:
@@ -1383,20 +1396,68 @@ def run_single_stock_backtest(
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     if df_s is None or df_s.empty:
         return pd.DataFrame(), builtin_calc_trade_metrics(pd.DataFrame())
+
+    close_s = pd.to_numeric(df_s["close"], errors="coerce").astype(float)
     b1_sig_s, b1_px_s, _ = builtin_combine_rules(df_s, buy1_rules)
-    stages_s: list[dict] = [{"signal": b1_sig_s, "exec_price": b1_px_s, "amount_krw": float(buy1_amt), "mode": "지표 조건으로 매수"}]
+    stages_s: list[dict] = [
+        {
+            "stage": 1,
+            "signal": b1_sig_s,
+            "exec_price": b1_px_s,
+            "amount_krw": float(buy1_amt),
+            "mode": "지표 조건으로 매수",
+            "trigger_on": "signal",
+            "exec_price_mode": "rule",
+        }
+    ]
+
     if buy2_choice != "선택 안 함":
         if buy2_mode == "1차 평단가 대비 하락률(%)":
-            stages_s.append({"mode": "1차 평단가 대비 하락률(%)", "drop_pct": float(buy2_drop), "amount_krw": float(buy2_amt)})
+            stages_s.append({
+                "stage": 2,
+                "mode": "1차 평단가 대비 하락률(%)",
+                "drop_pct": float(buy2_drop),
+                "amount_krw": float(buy2_amt),
+                "ref_price": "avg_px",        # 누적 평단가 기준(1차 기준 원하면 "first_entry_px")
+                "trigger_on": "close",        # 종가 기준 판정
+                "exec_price_mode": "close",   # 종가 체결
+                "exec_price": close_s,
+            })
         elif buy2_rules:
             b2_sig_s, b2_px_s, _ = builtin_combine_rules(df_s, buy2_rules)
-            stages_s.append({"signal": b2_sig_s, "exec_price": b2_px_s, "amount_krw": float(buy2_amt), "mode": "지표 조건으로 매수"})
+            stages_s.append({
+                "stage": 2,
+                "signal": b2_sig_s,
+                "exec_price": b2_px_s,
+                "amount_krw": float(buy2_amt),
+                "mode": "지표 조건으로 매수",
+                "trigger_on": "signal",
+                "exec_price_mode": "rule",
+            })
+
     if buy3_choice != "선택 안 함":
         if buy3_mode == "1차 평단가 대비 하락률(%)":
-            stages_s.append({"mode": "1차 평단가 대비 하락률(%)", "drop_pct": float(buy3_drop), "amount_krw": float(buy3_amt)})
+            stages_s.append({
+                "stage": 3,
+                "mode": "1차 평단가 대비 하락률(%)",
+                "drop_pct": float(buy3_drop),
+                "amount_krw": float(buy3_amt),
+                "ref_price": "avg_px",        # 누적 평단가 기준(1차 기준 원하면 "first_entry_px")
+                "trigger_on": "close",        # 종가 기준 판정
+                "exec_price_mode": "close",   # 종가 체결
+                "exec_price": close_s,
+            })
         elif buy3_rules:
             b3_sig_s, b3_px_s, _ = builtin_combine_rules(df_s, buy3_rules)
-            stages_s.append({"signal": b3_sig_s, "exec_price": b3_px_s, "amount_krw": float(buy3_amt), "mode": "지표 조건으로 매수"})
+            stages_s.append({
+                "stage": 3,
+                "signal": b3_sig_s,
+                "exec_price": b3_px_s,
+                "amount_krw": float(buy3_amt),
+                "mode": "지표 조건으로 매수",
+                "trigger_on": "signal",
+                "exec_price_mode": "rule",
+            })
 
     sell_stages_built: list[dict] = []
     for s_cfg in (sell_stages_payload or []):
@@ -2871,7 +2932,10 @@ elif active_tab == "백테스트":
             with d_col1:
                 start_date = st.date_input("시작일", value=date(2020, 1, 1), key="bt_start_date")
             with d_col2:
-                end_date = st.date_input("종료일", value=date(2026, 12, 17), key="bt_end_date")
+               _today_kst = _kst_today()
+               if st.session_state.get("bt_end_date") == date(2026, 12, 17):
+                   st.session_state["bt_end_date"] = _today_kst
+               end_date = st.date_input("종료일", value=_today_kst, key="bt_end_date")
 
             fee_pct = float(
                 st.number_input(
@@ -3189,25 +3253,25 @@ elif active_tab == "백테스트":
                         unsafe_allow_html=True,
                     )
 
-                with st.expander("유효성 평가 분석", expanded=True):
-                    if not enriched_d.empty:
-                        diag_d = analyze_strategy_validity(enriched_d, current_tp_pct=float(tp_pct), fee_pct=float(fee_pct))
-                        render_validity_analysis_content(diag_d)
-                    else:
-                        st.caption("체결된 거래 내역이 없어 유효성 평가 분석을 표시할 수 없습니다.")
+            with st.expander("상세 거래 내역", expanded=True):
+                if not enriched_d.empty:
+                    st.dataframe(style_trades_table(enriched_d), use_container_width=True, hide_index=True)
+                    st.download_button(
+                        label="CSV 다운로드",
+                        data=enriched_d.to_csv(index=False).encode("utf-8-sig"),
+                        file_name=f"lk_backtest_{d_code}_{start_date}_{end_date}.csv",
+                        mime="text/csv",
+                        key=f"bt_detail_csv_{d_code}",
+                    )
+                else:
+                    st.caption("상세 거래 내역이 없습니다.")
 
-                with st.expander("상세 거래 내역", expanded=True):
-                    if not enriched_d.empty:
-                        st.dataframe(style_trades_table(enriched_d), use_container_width=True, hide_index=True)
-                        st.download_button(
-                            label="CSV 다운로드",
-                            data=enriched_d.to_csv(index=False).encode("utf-8-sig"),
-                            file_name=f"lk_backtest_{d_code}_{start_date}_{end_date}.csv",
-                            mime="text/csv",
-                            key=f"bt_detail_csv_{d_code}",
-                        )
-                    else:
-                        st.caption("상세 거래 내역이 없습니다.")
+            with st.expander("유효성 평가 분석", expanded=True):
+                if not enriched_d.empty:
+                    diag_d = analyze_strategy_validity(enriched_d, current_tp_pct=float(tp_pct), fee_pct=float(fee_pct))
+                    render_validity_analysis_content(diag_d)
+                else:
+                    st.caption("체결된 거래 내역이 없어 유효성 평가 분석을 표시할 수 없습니다.")
 
 
 # ==========================================================
