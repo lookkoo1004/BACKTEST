@@ -57,7 +57,7 @@ st.markdown(
     """
     <style>
     :root {
-        --lk-top-offset: 112px;
+        --lk-top-offset: 64px;
         --lk-bg-canvas: #0b0e14;
         --lk-bg-surface: #111622;
         --lk-bg-elevated: #171e2e;
@@ -409,28 +409,56 @@ st.markdown(
     .lk-pos { color: var(--lk-accent-teal) !important; }
     .lk-neg { color: var(--lk-accent-red) !important; }
     .lk-gold { color: var(--lk-accent-amber-bright) !important; }
+
+    @media (max-width: 768px) {
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child {
+            position: static; max-height: none; overflow-y: visible; padding-right: 0;
+        }
+        .lk-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+        .lk-brand-title { font-size: 1.15rem; }
+        .lk-idx-sticky-box { position: static !important; overflow-x: auto; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 NAV_TABS = ["지수분석", "백테스트", "포트폴리오", "주도주분석", "자산배분"]
-qp_tab = st.query_params.get("tab", "백테스트")
-if qp_tab not in NAV_TABS:
-    qp_tab = "백테스트"
-st.session_state["lk_active_tab"] = qp_tab
-active_tab = st.session_state["lk_active_tab"]
-
-links_html = "".join(
-    f'<a class="lk-nav-link lk-subnav-item {"active" if t_name == active_tab else ""}" href="?tab={t_name}" target="_self">{t_name}</a>'
-    for t_name in NAV_TABS
-)
+if "lk_nav" not in st.session_state:
+    qp = st.query_params.get("tab", "백테스트")
+    st.session_state["lk_nav"] = qp if qp in NAV_TABS else "백테스트"
 
 st.markdown(
-    f'<div class="lk-top-header"><div><span class="lk-brand-title">LK STOCK ANALYSIS</span><span class="lk-brand-badge">{active_tab}</span></div></div>'
-    f'<div class="lk-subnav-bar">{links_html}</div>',
+    '<div class="lk-top-header"><div><span class="lk-brand-title">LK STOCK ANALYSIS</span></div></div>',
     unsafe_allow_html=True,
 )
+
+def require_password():
+    import hmac
+    if st.session_state.get("lk_auth"):
+        return
+    pw = st.text_input("비밀번호", type="password")
+    if pw and hmac.compare_digest(pw.encode(), str(st.secrets["APP_PASSWORD"]).encode()):
+        st.session_state["lk_auth"] = True
+        st.rerun()
+    if pw:
+        st.error("비밀번호가 틀렸어요.")
+    st.stop()
+
+require_password()
+
+# 메뉴를 옮겨도 백테스트 설정 유지
+keep_keys = ["bt_use_tp", "bt_tp_pct", "bt_use_sl", "bt_sl_pct", "bt_use_max_hold",
+             "bt_max_hold", "bt_fee_pct", "bt_start_date", "bt_end_date",
+             "bt_buy2_drop", "bt_buy3_drop"]
+keep_keys += [f"bt_buy{n}_{x}" for n in (1, 2, 3) for x in ("amt", "choice")]
+keep_keys += [f"bt_sell{n}_{x}" for n in (1, 2, 3) for x in ("mode", "ratio", "tp")]
+for k in keep_keys:
+    if k in st.session_state:
+        st.session_state[k] = st.session_state[k]
+
+active_tab = st.radio("메뉴", NAV_TABS, horizontal=True, label_visibility="collapsed", key="lk_nav")
+st.query_params["tab"] = active_tab
 
 
 # ==========================================================
@@ -448,44 +476,44 @@ DEFAULT_STOCK_UNIVERSE: list[tuple[str, str, str]] = [
     ("009150", "삼성전기", "KOSPI"),
     ("095340", "ISC", "KOSDAQ"),
     ("058470", "리노공업", "KOSDAQ"),
-    ("090460", "이수페타시스", "KOSPI"),
+    ("007660", "이수페타시스", "KOSPI"),
     ("036930", "원익IPS", "KOSDAQ"),
     ("036920", "주성엔지니어링", "KOSDAQ"),
     ("0126Z0", "삼성에피스홀딩스", "KOSPI"),
     ("207940", "삼성바이오로직스", "KOSPI"),
     ("068270", "셀트리온", "KOSPI"),
     ("196170", "알테오젠", "KOSDAQ"),
-    ("000170", "삼천당제약", "KOSPI"),
+    ("000250", "삼천당제약", "KOSPI"),
     ("326030", "SK바이오팜", "KOSPI"),
     ("000100", "유한양행", "KOSPI"),
     ("298380", "에이비엘바이오", "KOSDAQ"),
-    ("058650", "펩트론", "KOSDAQ"),
+    ("087010", "펩트론", "KOSDAQ"),
     ("141080", "리가켐바이오", "KOSDAQ"),
     ("347850", "디앤디파마텍", "KOSDAQ"),
     ("950160", "코오롱티슈진", "KOSDAQ"),
     ("302440", "SK바이오사이언스", "KOSPI"),
-    ("000230", "일동제약", "KOSPI"),
+    ("249420", "일동제약", "KOSPI"),
     ("015760", "한국전력", "KOSPI"),
     ("034020", "두산에너빌리티", "KOSPI"),
     ("052690", "한전기술", "KOSPI"),
     ("336260", "두산퓨얼셀", "KOSPI"),
-    ("456040", "OCI홀딩스", "KOSPI"),
+    ("010060", "OCI홀딩스", "KOSPI"),
     ("009830", "한화솔루션", "KOSPI"),
-    ("245620", "HD현대에너지솔루션", "KOSPI"),
+    ("322000", "HD현대에너지솔루션", "KOSPI"),
     ("267260", "HD현대일렉트릭", "KOSPI"),
     ("298040", "효성중공업", "KOSPI"),
     ("010120", "LS ELECTRIC", "KOSPI"),
     ("001440", "대한전선", "KOSPI"),
     ("062040", "산일전기", "KOSPI"),
-    ("115820", "일진전기", "KOSPI"),
+    ("103590", "일진전기", "KOSPI"),
     ("373220", "LG에너지솔루션", "KOSPI"),
     ("051910", "LG화학", "KOSPI"),
     ("096770", "SK이노베이션", "KOSPI"),
     ("005490", "POSCO홀딩스", "KOSPI"),
     ("003670", "포스코퓨처엠", "KOSPI"),
-    ("247540", "에코프로", "KOSDAQ"),
-    ("086520", "에코프로비엠", "KOSDAQ"),
-    ("457190", "에코프로머티", "KOSPI"),
+    ("086520", "에코프로", "KOSDAQ"),
+    ("247540", "에코프로비엠", "KOSDAQ"),
+    ("450080", "에코프로머티", "KOSPI"),
     ("006400", "삼성SDI", "KOSPI"),
     ("010130", "고려아연", "KOSPI"),
     ("066970", "엘앤에프", "KOSPI"),
@@ -496,14 +524,14 @@ DEFAULT_STOCK_UNIVERSE: list[tuple[str, str, str]] = [
     ("047040", "대우건설", "KOSPI"),
     ("277810", "레인보우로보틱스", "KOSDAQ"),
     ("066570", "LG전자", "KOSPI"),
-    ("208340", "LG씨엔에스", "KOSPI"),
+    ("064400", "LG씨엔에스", "KOSPI"),
     ("454910", "두산로보틱스", "KOSPI"),
-    ("076110", "로보티즈", "KOSDAQ"),
+    ("108490", "로보티즈", "KOSDAQ"),
     ("466100", "클로봇", "KOSDAQ"),
     ("022100", "포스코DX", "KOSPI"),
     ("005380", "현대차", "KOSPI"),
     ("307950", "현대오토에버", "KOSPI"),
-    ("012800", "현대무벡스", "KOSDAQ"),
+    ("319400", "현대무벡스", "KOSDAQ"),
     ("090430", "아모레퍼시픽", "KOSPI"),
     ("278470", "에이피알", "KOSPI"),
     ("214450", "파마리서치", "KOSDAQ"),
@@ -1463,6 +1491,9 @@ def run_single_stock_backtest(
             s_sig, s_px, _ = builtin_combine_rules(df_s, ind_rules)
             item_s["signal"] = s_sig
             item_s["exec_price"] = s_px
+        elif item_s.get("mode") == "지표 목표":
+            item_s["signal"] = pd.Series(False, index=df_s.index)
+            item_s["exec_price"] = close_s
         sell_stages_built.append(item_s)
 
     t_df_s = builtin_run_backtest_multi(
@@ -2040,6 +2071,7 @@ if active_tab == "지수분석":
             font-size: 0.72rem;
             color: var(--lk-text-secondary);
         }
+       
         </style>
         """,
         unsafe_allow_html=True,
@@ -2960,16 +2992,15 @@ elif active_tab == "백테스트":
         buy3_drop_eff = float(st.session_state.get("bt_buy3_drop", buy3_drop))
 
         sell_stages_payload: list[dict] = []
-        for st_mode, st_ratio, st_tp, st_sig, st_px in [
-            (s1_mode, s1_ratio, s1_tp, s1_sig, s1_px),
-            (s2_mode, s2_ratio, s2_tp, s2_sig, s2_px),
-            (s3_mode, s3_ratio, s3_tp, s3_sig, s3_px),
+        for n, st_mode, st_ratio, st_tp in [
+            (1, s1_mode, s1_ratio, s1_tp),
+            (2, s2_mode, s2_ratio, s2_tp),
+            (3, s3_mode, s3_ratio, s3_tp),
         ]:
             if float(st_ratio) > 0:
                 item_s = {"mode": st_mode, "ratio_pct": float(st_ratio), "tp_pct": float(st_tp)}
                 if st_mode == "지표 목표":
-                    item_s["signal"] = st_sig
-                    item_s["exec_price"] = st_px
+                    item_s["rules"] = [r for r in st.session_state.get(f"bt_sell{n}_rules", []) if r.get("mode") == "지표 목표"]
                 sell_stages_payload.append(item_s)
         if not sell_stages_payload:
             sell_stages_payload = [{"mode": "익절 목표", "ratio_pct": 100.0, "tp_pct": float(tp_pct)}]
@@ -3276,10 +3307,11 @@ elif active_tab == "백테스트":
 elif active_tab == "자산배분":
     left_a, right_a = st.columns([1.3, 3.2], gap="large")
     all_tk = list(ALLOC_ETF_INFO.keys())
+
     with left_a:
         with st.expander("자산배분 설정", expanded=True):
             a_start = st.date_input("시작일", value=date(2020, 1, 1), key="al_s_dt")
-            a_end = st.date_input("마감일", value=date.today(), key="al_e_dt")
+            a_end = st.date_input("마감일", value=_kst_today(), key="al_e_dt")
             rebal = st.selectbox("리밸런싱 주기", options=["월별", "분기별", "연별", "미실시"], key="al_rebal")
             cap = st.number_input("초기 투자금(원)", min_value=1_000_000.0, max_value=10_000_000_000.0, value=float(DEFAULT_BUY_AMT_KRW), step=1_000_000.0, key="al_cap")
             fee = st.number_input("리밸런싱 수수료(%)", min_value=0.0, max_value=3.0, value=0.10, step=0.05, key="al_fee")
@@ -3301,21 +3333,36 @@ elif active_tab == "자산배분":
                     df_e = load_ohlcv_cached(t, a_start.strftime("%Y-%m-%d"), (a_end + timedelta(days=1)).strftime("%Y-%m-%d"))
                     if df_e is not None and not df_e.empty and "close" in df_e.columns:
                         series_map[t] = df_e["close"].astype(float)
-                if series_map:
-                    px = pd.DataFrame(series_map).sort_index().ffill().dropna(how="all")
+
+                failed = [t for t in picked_etfs if t not in series_map]
+                if failed:
+                    st.warning(f"조회 실패로 계산에서 제외: {', '.join(failed)}")
+
+                # 선택한 자산의 데이터가 모두 있는 날부터 계산
+                px = pd.DataFrame(series_map).sort_index().ffill().dropna()
+
+                if len(px) < 2:
+                    st.info("계산할 데이터가 부족합니다. 기간이나 ETF를 확인해 주세요.")
+                else:
                     ret = px.pct_change().fillna(0.0)
-                    w = np.ones(len(px.columns)) / len(px.columns)
-                    p_ret = (ret.values @ w).astype(float)
-                    if rebal != "미실시" and len(px) > 1:
-                        per = px.index.to_period("M" if rebal == "월별" else ("Q" if rebal == "분기별" else "Y"))
-                        mask = per != per.shift(1)
-                        c_arr = np.where(mask, float(fee) / 100.0, 0.0)
-                        c_arr[0] = 0.0
-                        p_ret = p_ret - c_arr
-                    eq = float(cap) * np.cumprod(1.0 + p_ret)
+                    w0 = np.ones(len(px.columns)) / len(px.columns)
+                    freq = {"월별": "M", "분기별": "Q", "연별": "Y"}.get(rebal)
+                    per = px.index.to_period(freq) if freq else None
+
+                    w, val, values = w0.copy(), float(cap), []
+                    for i, r in enumerate(ret.values):
+                        if per is not None and i > 0 and per[i] != per[i - 1]:
+                            val *= 1 - float(fee) / 100 * np.abs(w - w0).sum()  # 사고판 금액에 수수료
+                            w = w0.copy()
+                        grown = w * (1 + r)
+                        val *= grown.sum()
+                        w = grown / grown.sum()
+                        values.append(val)
+
+                    eq = np.array(values)
                     cum_pct = ((eq[-1] / float(cap)) - 1.0) * 100.0
                     peak_eq = np.maximum.accumulate(eq)
-                    mdd_a = float((((eq / peak_eq) - 1.0) * 100.0).min()) if len(eq) > 0 else 0.0
+                    mdd_a = float(((eq / peak_eq) - 1.0).min() * 100.0)
 
                     st.markdown(
                         f'<div class="lk-kpi-grid">'
@@ -3326,9 +3373,8 @@ elif active_tab == "자산배분":
                         f'</div>',
                         unsafe_allow_html=True,
                     )
+                    st.caption(f"계산 기간: {px.index[0]:%Y-%m-%d} ~ {px.index[-1]:%Y-%m-%d}")
                     st.line_chart(pd.DataFrame({"포트폴리오": eq}, index=px.index))
-                else:
-                    st.info("선택한 ETF 데이터를 불러오지 못했습니다.")
 
 # ==========================================================
 # [5. 포트폴리오 탭 - 좌측 패널(계좌/기입) + 본문 요약/시각화/표]
@@ -3471,7 +3517,10 @@ def _style_reb_holdings_table(df_view: pd.DataFrame):
 if active_tab == "포트폴리오":
     st.markdown('<div class="lk-detail-banner">포트폴리오 · 리밸런싱 시트</div>', unsafe_allow_html=True)
 
-    store = st.session_state.setdefault("lk_reb_portfolios", _load_reb_portfolios())
+    if "lk_reb_portfolios" not in st.session_state:
+        st.session_state["lk_reb_portfolios"] = _load_reb_portfolios()
+    store = st.session_state["lk_reb_portfolios"]
+
     for payload in store.values():
         if isinstance(payload, dict):
             for row in payload.get("holdings", []):

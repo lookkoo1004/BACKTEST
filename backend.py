@@ -19,7 +19,7 @@ LEADER_MIN_CHG_PCT = 5.0
 STRATEGIES_FILE = "lk_saved_strategies.json"
 ALLOC_STRATEGIES_FILE = "lk_alloc_saved_strategies.json"
 
-INDEX_UNIVERSE: list[dict[str,ㅁ str]] = [
+INDEX_UNIVERSE: list[dict[str, str]] = [
     {"key": "KOSPI", "label": "코스피", "group": "국내증시", "yf_ticker": "^KS11", "krx_code": "KOSPI", "unit": "pt"},
     {"key": "KOSDAQ", "label": "코스닥", "group": "국내증시", "yf_ticker": "^KQ11", "krx_code": "KOSDAQ", "unit": "pt"},
     {"key": "SP500", "label": "S&P 500", "group": "해외증시", "yf_ticker": "^GSPC", "krx_code": "", "unit": "pt"},
@@ -844,176 +844,154 @@ def run_backtest_multi(
     b1_sig = b1_cfg["signal"].reindex(df.index).fillna(False).astype(bool)
     b1_px = b1_cfg["exec_price"].reindex(df.index).astype(float)
     b1_amt = float(b1_cfg["amount_krw"])
-
     extra_buys = buy_stages[1:]
-    trades: list[dict[str, Any]] = []
 
-    in_pos = False
-    entry_idx = 0
-    total_shares = 0.0
-    total_invested = 0.0
-    first_entry_price = 0.0
-    stage_filled: set[int] = set()
-    partial_sold_stages: set[int] = set()
-    realized_cash = 0.0
-
-    n_bars = len(df)
     dates = df.index
+    closes = df["close"].astype(float).to_numpy()
+    opens = df["open"].astype(float).to_numpy() if "open" in df.columns else closes
     highs = df["high"].astype(float).to_numpy()
     lows = df["low"].astype(float).to_numpy()
-    closes = df["close"].astype(float).to_numpy()
 
-    for i in range(n_bars):
-        dt_now = dates[i]
-        h_now, l_now, c_now = highs[i], lows[i], closes[i]
+    trades: list[dict[str, Any]] = []
+    in_pos = False
+    entry_idx = 0
+    total_shares = total_invested = realized_cash = avg_price = 0.0
+    stage_filled: set[int] = set()
+    partial_sold: set[int] = set()
+
+    def make_row(i: int, exit_px: float, reason: str) -> dict[str, Any]:
+        proceeds = realized_cash + total_shares * exit_px
+        net = (proceeds - total_invested) / total_invested * 100.0 - float(fee_pct)
+        net = float(np.clip(net, -99.99, 9999.0))
+        is_open = reason == "보유중"
+        if is_open:
+            verdict = "보유중"
+        else:
+            verdict = "익절" if net > 0 else ("손절" if net < 0 else "보합")
+        return {
+            "진입일": dates[entry_idx].strftime("%Y-%m-%d"),
+            "청산일": "보유중" if is_open else dates[i].strftime("%Y-%m-%d"),
+            "차수": f"{len(stage_filled)}차",
+            "비중(%)": 100.0,
+            "투자금액(원)": round(total_invested, 0),
+            "평균진입가": round(avg_price, 2),
+            "청산가": round(exit_px, 2),
+            "보유기간(일)": max(1, i - entry_idx),
+            "청산사유": reason,
+            "판정": verdict,
+            "손익률(%)": round(net, 2),
+        }
+
+    for i in range(len(df)):
+        o_now, h_now, l_now, c_now = opens[i], highs[i], lows[i], closes[i]
 
         if not in_pos:
             if bool(b1_sig.iloc[i]) and np.isfinite(c_now) and c_now > 0:
-                px_in_raw = float(b1_px.iloc[i]) if pd.notna(b1_px.iloc[i]) else c_now
-                px_in = px_in_raw if (np.isfinite(px_in_raw) and px_in_raw > 0) else c_now
-                sh = b1_amt / px_in
-                if sh > 0 and np.isfinite(sh):
-                    in_pos = True
-                    entry_idx = i
-                    total_shares = sh
-                    total_invested = b1_amt
-                    first_entry_price = px_in
-                    stage_filled = {0}
-                    partial_sold_stages = set()
-                    realized_cash = 0.0
+                px_in = float(b1_px.iloc[i])
+                if not (np.isfinite(px_in) and px_in > 0):
+                    px_in = c_now
+                in_pos = True
+                entry_idx = i
+                total_shares = b1_amt / px_in
+                total_invested = b1_amt
+                avg_price = px_in
+                realized_cash = 0.0
+                stage_filled = {0}
+                partial_sold = set()
             continue
 
-        avg_px = total_invested / total_shares if total_shares > 0 else first_entry_price
-        bought_this_bar = False
-
-        if i > entry_idx:
-            for idx_eb, eb_cfg in enumerate(extra_buys, start=1):
-                if idx_eb in stage_filled:
-                    continue
-                eb_mode = eb_cfg.get("mode", "지표 조건으로 매수")
-                eb_amt = float(eb_cfg.get("amount_krw", DEFAULT_BUY_AMT_KRW))
-                triggered_eb = False
-                px_eb = c_now
-
-                if eb_mode == "1차 평단가 대비 하락률(%)":
-                    drop_p = float(eb_cfg.get("drop_pct", 5.0))
-                    ref_mode = eb_cfg.get("ref_price", "first_entry_px")
-                    ref_px = avg_px if (ref_mode == "avg_px" and total_shares > 0) else first_entry_price
-                    target_drop_px = ref_px * (1.0 - drop_p / 100.0)
-                    trigger_on = eb_cfg.get("trigger_on", "close")
-                    exec_mode = eb_cfg.get("exec_price_mode", "close")
-
-                    cond_hit = (c_now <= target_drop_px) if trigger_on == "close" else (l_now <= target_drop_px)
-                    if np.isfinite(c_now) and c_now > 0 and cond_hit:
-                        triggered_eb = True
-                        px_eb = c_now if exec_mode == "close" else min(c_now, target_drop_px)
-                else:
-                    eb_sig_obj = eb_cfg.get("signal")
-                    if eb_sig_obj is not None:
-                        eb_sig_s = pd.Series(eb_sig_obj).reindex(df.index).fillna(False).astype(bool)
-                        if bool(eb_sig_s.iloc[i]):
-                            triggered_eb = True
-                            px_eb = _resolve_sell_exit_price(df, i, avg_px, eb_cfg, c_now)
-
-                if triggered_eb and np.isfinite(px_eb) and px_eb > 0 and total_shares > 0:
-                    add_sh = eb_amt / px_eb
-                    total_shares += add_sh
-                    total_invested += eb_amt
-                    avg_px = total_invested / total_shares
-                    stage_filled.add(idx_eb)
-                    bought_this_bar = True
-
-        hold_days = max(1, i - entry_idx)
         exit_reason = ""
         exit_px = c_now
 
-        if i > entry_idx and not bought_this_bar:
-            if use_max_hold and hold_days >= int(max_hold_days):
+        # 1) 손절을 가장 먼저 확인. 갭하락이면 시가에 체결
+        if use_sl and float(sl_pct) > 0:
+            sl_px = avg_price * (1.0 - float(sl_pct) / 100.0)
+            if l_now <= sl_px:
+                exit_reason = "손절"
+                exit_px = min(o_now, sl_px) if o_now > 0 else sl_px
+
+        # 2) 추가 매수
+        bought = False
+        if not exit_reason:
+            for idx_eb, eb_cfg in enumerate(extra_buys, start=1):
+                if idx_eb in stage_filled:
+                    continue
+                hit = False
+                px_eb = c_now
+                if eb_cfg.get("mode") == "1차 평단가 대비 하락률(%)":
+                    target = avg_price * (1.0 - float(eb_cfg.get("drop_pct", 5.0)) / 100.0)
+                    if eb_cfg.get("trigger_on", "close") == "close":
+                        hit = c_now <= target
+                    else:
+                        hit = l_now <= target
+                    if eb_cfg.get("exec_price_mode", "close") != "close":
+                        px_eb = min(c_now, target)
+                elif eb_cfg.get("signal") is not None:
+                    sig_s = pd.Series(eb_cfg["signal"]).reindex(df.index).fillna(False).astype(bool)
+                    if bool(sig_s.iloc[i]):
+                        hit = True
+                        px_eb = _resolve_sell_exit_price(df, i, avg_price, eb_cfg, c_now)
+
+                if hit and np.isfinite(px_eb) and px_eb > 0:
+                    eb_amt = float(eb_cfg.get("amount_krw", DEFAULT_BUY_AMT_KRW))
+                    add_sh = eb_amt / px_eb
+                    avg_price = (avg_price * total_shares + eb_amt) / (total_shares + add_sh)
+                    total_shares += add_sh
+                    total_invested += eb_amt
+                    stage_filled.add(idx_eb)
+                    bought = True
+
+        # 3) 만기청산 → 매도 조건 → 공통 익절
+        if not exit_reason and not bought:
+            if use_max_hold and i - entry_idx >= int(max_hold_days):
                 exit_reason = "만기청산"
-                exit_px = c_now
             else:
                 for idx_s, s_cfg in enumerate(sell_stages):
-                    if idx_s in partial_sold_stages or total_shares <= 0:
+                    s_ratio = min(100.0, max(0.0, float(s_cfg.get("ratio_pct", 0.0))))
+                    if idx_s in partial_sold or s_ratio <= 0:
                         continue
                     s_mode = s_cfg.get("mode", "익절 목표")
-                    s_ratio = min(100.0, max(0.0, float(s_cfg.get("ratio_pct", 0.0))))
-                    if s_ratio <= 0:
-                        continue
-
                     sell_hit = False
                     s_px = c_now
                     if s_mode == "익절 목표":
-                        s_tp = float(s_cfg.get("tp_pct", tp_pct))
-                        tgt_px = avg_px * (1.0 + s_tp / 100.0)
-                        if h_now >= tgt_px:
+                        target = avg_price * (1.0 + float(s_cfg.get("tp_pct", tp_pct)) / 100.0)
+                        if h_now >= target:
+                            sell_hit, s_px = True, target
+                    elif s_cfg.get("signal") is not None:
+                        sig_s = pd.Series(s_cfg["signal"]).reindex(df.index).fillna(False).astype(bool)
+                        if bool(sig_s.iloc[i]):
                             sell_hit = True
-                            s_px = tgt_px
-                    else:
-                        s_sig_obj = s_cfg.get("signal")
-                        if s_sig_obj is not None:
-                            s_sig_s = pd.Series(s_sig_obj).reindex(df.index).fillna(False).astype(bool)
-                            if bool(s_sig_s.iloc[i]):
-                                sell_hit = True
-                                s_px = _resolve_sell_exit_price(df, i, avg_px, s_cfg, c_now)
+                            s_px = _resolve_sell_exit_price(df, i, avg_price, s_cfg, c_now)
 
                     if sell_hit and np.isfinite(s_px) and s_px > 0:
                         if s_ratio >= 99.99:
-                            realized_cash += total_shares * s_px
-                            total_shares = 0.0
-                            exit_reason = "지표매도" if s_mode != "익절 목표" else "익절"
+                            exit_reason = "익절" if s_mode == "익절 목표" else "지표매도"
                             exit_px = s_px
                             break
-                        sell_sh = total_shares * (s_ratio / 100.0)
-                        if sell_sh > 0:
-                            realized_cash += sell_sh * s_px
-                            total_shares = max(0.0, total_shares - sell_sh)
-                            partial_sold_stages.add(idx_s)
+                        sell_sh = total_shares * s_ratio / 100.0
+                        realized_cash += sell_sh * s_px
+                        total_shares -= sell_sh
+                        partial_sold.add(idx_s)
 
-                if not exit_reason:
-                    if total_shares <= 1e-9:
-                        exit_reason = "익절"
-                        exit_px = avg_px
-                    elif use_tp:
-                        tp_target_px = avg_px * (1.0 + float(tp_pct) / 100.0)
-                        if h_now >= tp_target_px:
-                            exit_reason = "익절"
-                            exit_px = tp_target_px
-                    if not exit_reason and bool(use_sl) and float(sl_pct) > 0:
-                        sl_target_px = avg_px * (1.0 - float(sl_pct) / 100.0)
-                        if l_now <= sl_target_px:
-                            exit_reason = "손절"
-                            exit_px = sl_target_px
+                if not exit_reason and use_tp:
+                    target = avg_price * (1.0 + float(tp_pct) / 100.0)
+                    if h_now >= target:
+                        exit_reason, exit_px = "익절", target
 
-        if exit_reason and total_invested > 0 and np.isfinite(exit_px) and exit_px > 0:
-            total_proceeds = realized_cash + (total_shares * exit_px)
-            gross_pnl_pct = ((total_proceeds - total_invested) / total_invested * 100.0)
-            net_pnl_pct = float(np.clip(gross_pnl_pct - float(fee_pct), -99.99, 9999.0))
-            verdict = "익절" if net_pnl_pct > 0 else ("손절" if exit_reason == "손절" or net_pnl_pct < 0 else "보합")
-
-            trades.append(
-                {
-                    "진입일": dates[entry_idx].strftime("%Y-%m-%d"),
-                    "청산일": dt_now.strftime("%Y-%m-%d"),
-                    "차수": f"{len(stage_filled)}차",
-                    "비중(%)": 100.0,
-                    "투자금액(원)": round(total_invested, 0),
-                    "평균진입가": round(avg_px, 2),
-                    "청산가": round(exit_px, 2),
-                    "보유기간(일)": hold_days,
-                    "청산사유": exit_reason,
-                    "판정": verdict,
-                    "손익률(%)": round(net_pnl_pct, 2),
-                }
-            )
+        if exit_reason and np.isfinite(exit_px) and exit_px > 0:
+            trades.append(make_row(i, exit_px, exit_reason))
             in_pos = False
-            total_shares = 0.0
-            total_invested = 0.0
-            realized_cash = 0.0
+
+    # 4) 아직 청산하지 않은 거래도 표시
+    if in_pos:
+        trades.append(make_row(len(df) - 1, closes[-1], "보유중"))
 
     return pd.DataFrame(trades)
 
 
 def calc_trade_metrics(trades_df: pd.DataFrame) -> dict[str, float]:
+    if trades_df is not None and "청산사유" in trades_df.columns:
+       trades_df = trades_df[trades_df["청산사유"] != "보유중"]
     if trades_df is None or trades_df.empty:
         return {
             "total_trades": 0,
