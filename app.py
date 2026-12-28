@@ -424,7 +424,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-NAV_TABS = ["지수분석", "백테스트", "포트폴리오", "주도주분석", "자산배분"]
+NAV_TABS = ["지수분석", "백테스트", "백테스트2", "포트폴리오", "주도주분석", "자산배분"]
 if "lk_nav" not in st.session_state:
     qp = st.query_params.get("tab", "백테스트")
     st.session_state["lk_nav"] = qp if qp in NAV_TABS else "백테스트"
@@ -2072,7 +2072,7 @@ if active_tab == "지수분석":
             font-size: 0.72rem;
             color: var(--lk-text-secondary);
         }
-       
+
         </style>
         """,
         unsafe_allow_html=True,
@@ -2548,6 +2548,9 @@ elif active_tab == "주도주분석":
 # ==========================================================
 # [3. 백테스트]
 # ==========================================================
+elif active_tab == "백테스트2":
+    import bt2
+    bt2.render(load_ohlcv_cached, gs_load, gs_save)
 elif active_tab == "백테스트":
     init_backtest_state()
     bt_side, bt_main = st.columns([1.42, 3.08], gap="large")
