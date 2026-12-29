@@ -727,3 +727,38 @@ def signal_board(t, cfg, data, key="b2_near"):
               .map(state_color, subset=["상태"]).format(fmt, na_rep="-"))
     show(styled, height=min(500, 40 + 36 * len(board)))
     st.caption("빨강 = 수익, 파랑 = 손실. 보유와 손익은 백테스트상 가상 매매 기준이라 실제 잔고와 다릅니다.")
+
+def build_signal_board(load_price, trades_df, cfg, data):
+    """status_board()와 동일한 기준으로 카운트·종목 목록을 반환 (UI 비의존)."""
+    counts = {"매수신호": 0, "보유": 0, "매도/청산": 0, "매수근접": 0}
+    items = {"매수신호": [], "보유": [], "매도/청산": [], "매수근접": []}
+    if not data:
+        return {"counts": counts, "items": items, "total": 0}
+
+    for (code, name), d in data.items():
+        last = d.index[-1]
+        close = float(d.close.iloc[-1])
+        x = trades_df[trades_df["코드"] == code] if len(trades_df) else trades_df
+        r = x.iloc[-1] if len(x) else None
+        s = cfg["up"] if d.kospi.iloc[-1] > d.kma.iloc[-1] else cfg["down"]
+        line = signals(d, s)[2] if s else None
+
+        if r is not None and r["사유"] == "보유중":
+            is_new = r["진입일"] == last
+            bucket = "매수신호" if is_new else "보유"
+            counts[bucket] += 1
+            pnl = float(r["수익률(%)"])
+            tag = f"{name}({int(r['차수'])}차 {pnl:+.1f}%)"
+            if pd.notna(r["추가매수가"]) and close <= r["추가매수가"]:
+                tag += "·추매"
+            items[bucket].append(tag)
+        elif r is not None and r["청산일"] == last:
+            counts["매도/청산"] += 1
+            items["매도/청산"].append(f"{name}({r['사유']} {float(r['수익률(%)']):+.1f}%)")
+        elif line is not None and pd.notna(line.iloc[-1]):
+            gap_pct = (close / float(line.iloc[-1]) - 1) * 100
+            if 0 <= gap_pct <= 3.0:
+                counts["매수근접"] += 1
+                items["매수근접"].append(f"{name}(+{gap_pct:.1f}%)")
+
+    return {"counts": counts, "items": items, "total": len(data)}
