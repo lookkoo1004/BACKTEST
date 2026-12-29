@@ -496,26 +496,34 @@ def render(load_price, gs_load, gs_save):
             st.markdown(html, unsafe_allow_html=True)
 
         board_title = f"📋 기법 현황판 · {up_n}" + ("" if dn_n == "강세장과 동일" else f" / {dn_n}")
-        with st.expander(board_title, expanded=False):
-            cfg_now = dict(start=start, up=up, down=down, up_n=up_n)
-            watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
-            extra_codes = list(dict.fromkeys(extra + watch_codes))
+        with st.expander("📋 기법 현황판 (독립 조회)", expanded=False):
+            c1, c2, c3, c4 = st.columns([2.2, 1.2, 1.1, 1.0])
+            strat_names = list(strategies)
+            default_idx = strat_names.index(up_n) if up_n in strat_names else 0
+            board_strat_n = c1.selectbox("현황판 기법", strat_names, index=default_idx, key="b2_board_strat")
+            board_cap = c2.selectbox("시총(억)↑", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_board_cap")
+            board_n = c3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_board_n")
+            scan_btn = c4.button("즉시 조회", use_container_width=True, key="b2_board_scan")
 
-            res = st.session_state.get("b2_res")
-            if res is not None and res[0].get("up_n") == up_n and res[0].get("down") == down:
-                _, data_now, t_now = res
-                missing = [(c, names[c]) for c in extra_codes if all(k[0] != c for k in data_now)]
-                if missing:
-                    add_data = load(load_price, missing, start, int(kma))
-                    data_now = {**data_now, **add_data}
-                    t_now = pd.concat([t_now, run_all(add_data, cfg_now, up, down)], ignore_index=True)
-                status_board(t_now, cfg_now, data_now, key="b2_exp_res")
-            elif extra_codes:
-                data_now = load(load_price, [(c, names[c]) for c in extra_codes], start, int(kma))
-                t_now = run_all(data_now, cfg_now, up, down)
-                status_board(t_now, cfg_now, data_now, key="b2_exp_watch")
+            watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
+            cache_key = (board_strat_n, board_cap, board_n, tuple(watch_codes), date.today().isoformat())
+            cache = st.session_state.get("b2_board_cache")
+
+            if scan_btn or (cache and cache[0] == cache_key):
+                if scan_btn or cache is None:
+                    pool = list(dict.fromkeys(watch_codes + list(u[u.cap >= board_cap].Code.head(board_n))))
+                    cfg_b = dict(start=start, up=strategies[board_strat_n], down=strategies[board_strat_n], up_n=board_strat_n)
+                    data_b = load(load_price, [(c, names[c]) for c in pool], start, int(kma))
+                    t_b = run_all(data_b, cfg_b, cfg_b["up"], cfg_b["down"])
+                    st.session_state["b2_board_cache"] = (cache_key, cfg_b, data_b, t_b)
+                else:
+                    _, cfg_b, data_b, t_b = cache
+
+                st.caption(f"기법: {board_strat_n} · 시총 {board_cap:,}억↑ · {len(data_b)}종목(관심 포함)")
+                status_board(t_b, cfg_b, data_b, key="b2_board_tbl")
             else:
-                st.info("백테스트를 실행하거나 관심종목/직접 추가 종목을 지정하세요.")
+                st.caption(f"선택 기준: {board_strat_n} / 시총 {board_cap:,}억↑ / 상위 {board_n}종목")
+                st.info("'즉시 조회'를 누르면 왼쪽 백테스트 실행 없이 현황판을 불러옵니다.")
 
         body(load_price, gs_load, gs_save, u, names, strategies, run_btn,
              (cap, limit, start, extra, up_n, dn_n, kma, up, down))
@@ -604,7 +612,7 @@ def status_board(t, cfg, data, key="b2_exp_board"):
     for (code, name), d in data.items():
         last = d.index[-1]
         close = float(d.close.iloc[-1])
-        x = t[t["코드"] == code] if (t is not None and len(t)) else pd.DataFrame()
+        x = t[t["코드"] == code] if len(t) else t
         r = x.iloc[-1] if len(x) else None
         s = cfg["up"] if d.kospi.iloc[-1] > d.kma.iloc[-1] else cfg["down"]
         line = signals(d, s)[2] if s else None
@@ -615,9 +623,9 @@ def status_board(t, cfg, data, key="b2_exp_board"):
         if r is not None and r["사유"] == "보유중":
             state = "매수신호" if r["진입일"] == last else "보유"
             stage = f"{int(r['차수'])}차"
-            pnl_pct = (close / float(r["평균가"]) - 1) * 100 - 0.2
+            pnl_pct = r["수익률(%)"]
             avg_px, tp_px, sl_px, add_px = r["평균가"], r["익절가"], r["손절가"], r["추가매수가"]
-            hit_add = pd.notna(add_px) and close <= float(add_px)
+            hit_add = pd.notna(add_px) and close <= add_px
             reason = ("당일 진입" if state == "매수신호" else f"보유({r['시장']})") + (" · 추매구간" if hit_add else "")
         elif r is not None and r["청산일"] == last:
             state = f"매도({r['사유']})"
@@ -625,19 +633,19 @@ def status_board(t, cfg, data, key="b2_exp_board"):
             pnl_pct = r["수익률(%)"]
             reason = r["사유"]
         elif line is not None and pd.notna(line.iloc[-1]):
-            gap_pct = (close / float(line.iloc[-1]) - 1) * 100
+            gap_pct = (close / line.iloc[-1] - 1) * 100
             if 0 <= gap_pct <= 3.0:
                 state = "매수근접"
                 reason = f"기준선 +{gap_pct:.1f}%"
 
         rows.append({
-            "상태": state, "종목": name, "코드": code, "차수": stage, "현재가": close,
+            "상태": state, "종목": name, "차수": stage, "현재가": close,
             "평균가": avg_px, "수익률(%)": pnl_pct, "익절가": tp_px,
             "손절가": sl_px, "추가매수가": add_px, "기준선까지(%)": gap_pct, "사유": reason,
         })
 
     df = pd.DataFrame(rows)
-    kind = df["상태"].map(lambda v: "매도/청산" if str(v).startswith("매도") else v)
+    kind = df["상태"].map(lambda v: "매도/청산" if v.startswith("매도") else v)
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("매수신호", f"{(kind == '매수신호').sum()}개")
@@ -646,7 +654,8 @@ def status_board(t, cfg, data, key="b2_exp_board"):
     c4.metric("매수근접", f"{(kind == '매수근접').sum()}개")
 
     opts = ["매수신호", "보유", "매도/청산", "매수근접", "매수대기"]
-    picked = st.multiselect("표시할 상태", opts, default=opts[:4], key=f"{key}_filter")
+    picked = st.multiselect("표시할 상태", opts, default=["매수신호", "보유", "매도/청산", "매수근접"],
+                          key=f"{key}_filter")
     view = df[kind.isin(picked)].copy()
     prio = {"매도/청산": 0, "매수신호": 1, "매수근접": 2, "보유": 3, "매수대기": 4}
     view["_p"] = kind.loc[view.index].map(prio).fillna(9)
