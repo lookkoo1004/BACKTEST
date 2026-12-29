@@ -262,207 +262,282 @@ def show(df, **kw):
 
 
 def report(d, t, cfg, name, code):
-    st.subheader(f"{name} ({code}) 상세 리포트")
-    for col, (k, v) in zip(st.columns(5), stats(t).items()):
+    with st.expander(f"📄 {name} ({code}) 상세 리포트 (눌러서 접기/펼치기)", expanded=True):
+        last = t.iloc[-1]
+        if last["사유"] == "보유중":
+            st.info("보유 중(가상) · " + " · ".join(
+                f"{k} {last[k]:,.0f}" for k in ("평균가", "익절가", "손절가", "추가매수가") if pd.notna(last[k])))
+        else:
+            st.info(f"보유 없음 · 마지막 청산 {last['청산일']:%Y-%m-%d} ({last['사유']})")
+        metrics(stats(t))
+        a, b, c = st.tabs(["차트", "거래 내역", "누적·연도별"])
+        with a:
+            chart(d, t, cfg["up"], cfg["start"])
+        x = t.copy()
+        seg = [d.loc[s:e] for s, e in zip(x["진입일"], x["청산일"])]
+        x["보유일"] = [len(v) - 1 for v in seg]
+        x["최고(%)"] = [(v.high.iloc[1:].max() / v.close.iloc[0] - 1) * 100 for v in seg]
+        x["최저(%)"] = [(v.low.iloc[1:].min() / v.close.iloc[0] - 1) * 100 for v in seg]
+        done = x[x["사유"] != "보유중"]
+        with c:
+            if len(done):
+                st.line_chart(done.set_index("청산일")["손익(만원)"].cumsum(), height=240)
+                show(pd.DataFrame([dict(연도=y, **stats(g)) for y, g in done.groupby(done["진입일"].dt.year)]))
+        with b:
+            x["청산일"] = x["청산일"].dt.strftime("%Y-%m-%d").mask(x["사유"] == "보유중", "보유중")
+            x["진입일"] = x["진입일"].dt.strftime("%Y-%m-%d")
+            x = x[["진입일", "청산일", "차수", "평균가", "청산가", "수익률(%)", "손익(만원)",
+                   "사유", "보유일", "최고(%)", "최저(%)"]].round(1)
+            show(x.iloc[::-1])
+            st.download_button("CSV 다운로드", x.to_csv(index=False).encode("utf-8-sig"),
+                               f"{code}_trades.csv", "text/csv", key=f"b2_csv_{code}")
+
+
+def metrics(m):
+    for col, (k, v) in zip(st.columns(5), m.items()):
         col.metric(k, f"{v:,}")
-    last = t.iloc[-1]
-    if last["사유"] == "보유중":
-        px = [f"{k} {last[k]:,.0f}" for k in ("평균가", "익절가", "손절가", "추가매수가") if pd.notna(last[k])]
-        st.info(f"현재 보유 중(백테스트 기준) · " + " · ".join(px))
-    else:
-        st.info(f"현재 보유 없음 · 마지막 청산 {last['청산일']:%Y-%m-%d} ({last['사유']})")
-    chart(d, t, cfg["up"], cfg["start"])
-
-    x = t.copy()
-    seg = [d.loc[a:b] for a, b in zip(x["진입일"], x["청산일"])]
-    x["보유일"] = [len(v) - 1 for v in seg]
-    x["보유중 최고(%)"] = [(v.high.iloc[1:].max() / v.close.iloc[0] - 1) * 100 for v in seg]
-    x["보유중 최저(%)"] = [(v.low.iloc[1:].min() / v.close.iloc[0] - 1) * 100 for v in seg]
-    done = x[x["사유"] != "보유중"]
-    if len(done):
-        curve = done.set_index("청산일")["손익(만원)"].cumsum()
-        drop = (curve - curve.cummax().clip(lower=0)).min()
-        st.markdown(f"**누적 손익(만원)** · 가장 크게 줄었던 폭 {drop:,.0f}만원")
-        st.line_chart(curve, height=220)
-        st.markdown("**연도별 성과**")
-        show(pd.DataFrame([dict(연도=y, **stats(g)) for y, g in done.groupby(done["진입일"].dt.year)]))
-
-    st.markdown("**상세 거래 내역** (최고·최저는 1차 매수가 대비)")
-    x["청산일"] = x["청산일"].dt.strftime("%Y-%m-%d").mask(x["사유"] == "보유중", "보유중")
-    x["진입일"] = x["진입일"].dt.strftime("%Y-%m-%d")
-    cols = ["진입일", "청산일", "차수", "평균가", "청산가", "수익률(%)", "손익(만원)",
-            "사유", "시장", "보유일", "보유중 최고(%)", "보유중 최저(%)"]
-    x = x[cols].round({"평균가": 0, "청산가": 0, "수익률(%)": 2, "손익(만원)": 1,
-                       "보유중 최고(%)": 1, "보유중 최저(%)": 1})
-    show(x.iloc[::-1])
-    st.download_button("CSV 다운로드", x.to_csv(index=False).encode("utf-8-sig"),
-                       f"{code}_trades.csv", "text/csv", key=f"b2_csv_{code}")
 
 
-# ───────── 화면 ─────────
+# ───────── 사이드패널 ─────────
+def describe(s):
+    if not s:
+        return "매수 안 함"
+    def names(rows):
+        return ", ".join(f"{n}({int(p)}" + (f", {k:g})" if k else ")") for n, p, k in rows)
+    sell = ([f"익절 +{s['tp']:g}%"] if s["tp"] else []) + ([f"손절 -{s['sl']:g}%"] if s["sl"] else []) \
+        + ([f"{s['hold']:g}일 만기"] if s["hold"] else []) + ([names(s["sell"])] if s["sell"] else [])
+    add = ", ".join(f"-{x:g}%" for x in s["adds"]) or "없음"
+    return f"**매수:** {names(s['buy'])}\n\n**추가매수:** {add}\n\n**매도:** {' / '.join(sell) or '없음'}"
+
+
+def save_mine(save, mine):
+    save("bt2_strategies", mine)
+    st.session_state["b2_mine"] = mine
+    for k in ("b2_up", "b2_dn", "b2_base", "b2_del"):
+        if k in st.session_state and st.session_state[k] not in list(PRESETS) + list(mine) + \
+                ["강세장과 동일", "매수 안 함"]:
+            del st.session_state[k]
+
+
 def editor(strategies, save):
-    with st.expander("내 기법 만들기 / 수정"):
-        base = strategies[st.selectbox("복사해서 시작할 기법", list(strategies), key="b2_base")]
+    with st.expander("🛠 기법 만들기 · 삭제"):
+        base_n = st.selectbox("복사해서 시작", list(strategies), key="b2_base")
+        base = strategies[base_n]
         new = {}
-        for side, title in (("buy", "매수 조건(모두 만족)"), ("sell", "매도 조건(하나라도 만족)")):
+        for side, title in (("buy", "매수 조건(모두 만족)"), ("sell", "매도 조건(하나라도)")):
             old = {x[0]: x for x in base[side]}
             new[side] = []
-            for name in st.multiselect(title, list(IND), list(old), key=f"b2_{side}_{old}"):
-                _, n0, k0 = IND[name]
-                n0, k0 = old.get(name, [name, n0, k0])[1:]
-                a, b = st.columns(2)
-                n = a.number_input(f"{name} · 기간 n", 2, 250, int(n0), key=f"b2n{side}{name}{n0}")
-                k = b.number_input(f"{name} · 값 k", -100.0, 300.0, float(k0), key=f"b2k{side}{name}{k0}")
+            for name in st.multiselect(title, list(IND), list(old), key=f"b2_{side}_{base_n}"):
+                n0, k0 = old[name][1:] if name in old else IND[name][1:]
+                n = st.number_input(f"{name} · 기간", 2, 250, int(n0), key=f"b2n{side}{base_n}{name}")
+                k = st.number_input(f"{name} · 값", -100.0, 300.0, float(k0), key=f"b2k{side}{base_n}{name}")
                 new[side].append([name, n, k])
-        a, b, c = st.columns(3)
-        new["tp"] = a.number_input("익절 %(0=없음)", 0.0, 100.0, float(base["tp"]), key=f"b2tp{base['tp']}")
-        new["sl"] = b.number_input("손절 %(0=없음)", 0.0, 50.0, float(base["sl"]), key=f"b2sl{base['sl']}")
-        new["hold"] = c.number_input("최대 보유일(0=없음)", 0, 500, int(base["hold"]), key=f"b2h{base['hold']}")
-        txt = st.text_input("추가매수 하락률(1차 대비, 쉼표)", ",".join(map(str, base["adds"])),
-                            key=f"b2a{base['adds']}")
-        name = st.text_input("저장 이름", key="b2_name")
-        if st.button("기법 저장", key="b2_save"):
+        new["tp"] = st.number_input("익절 %(0=없음)", 0.0, 100.0, float(base["tp"]), key=f"b2tp{base_n}")
+        new["sl"] = st.number_input("손절 %(0=없음)", 0.0, 50.0, float(base["sl"]), key=f"b2sl{base_n}")
+        new["hold"] = st.number_input("최대 보유일(0=없음)", 0, 500, int(base["hold"]), key=f"b2h{base_n}")
+        txt = st.text_input("추가매수 하락률(예: 7,14)", ",".join(f"{x:g}" for x in base["adds"]),
+                            key=f"b2a{base_n}")
+        name = st.text_input("저장 이름", key="b2_name").strip()
+        mine = dict(st.session_state["b2_mine"])
+        if st.button("저장", key="b2_save", use_container_width=True):
             try:
                 new["adds"] = [float(x) for x in txt.split(",") if x.strip()]
             except ValueError:
-                st.warning("추가매수는 7,14 처럼 숫자로 입력하세요.")
+                st.warning("추가매수는 숫자로 입력하세요.")
                 return
-            if not name or not new["buy"]:
-                st.warning("이름과 매수 조건이 필요합니다.")
+            if not name or name in PRESETS or not new["buy"]:
+                st.warning("새 이름과 매수 조건이 필요합니다.")
                 return
-            mine = {k: v for k, v in strategies.items() if k not in PRESETS}
             mine[name] = new
-            save("bt2_strategies", mine)
-            st.session_state["b2_mine"] = mine
+            save_mine(save, mine)
             st.rerun()
+        if mine:
+            st.divider()
+            target = st.selectbox("삭제할 내 기법", list(mine), key="b2_del")
+            sure = st.checkbox("정말 삭제", key=f"b2_sure_{target}")
+            if st.button("삭제", key="b2_delbtn", disabled=not sure, use_container_width=True):
+                del mine[target]
+                save_mine(save, mine)
+                st.rerun()
+
+
+# ───────── 검증·개선 ─────────
+def verify(t, done, cfg, data, save):
+    mid = cfg["start"] + (pd.Timestamp(date.today()) - cfg["start"]) * 0.6
+    halves = lambda x: (stats(x[x["진입일"] < mid]), stats(x[x["진입일"] >= mid]))
+    a, b = halves(t)
+    st.markdown("#### 1. 이 기법, 믿을 만한가?")
+    checks = [("거래가 충분한가 (기간마다 30건 이상)", min(a["거래"], b["거래"]) >= 30),
+              (f"앞 기간도 수익인가 (평균 {a['평균(%)']:+}%)", a["평균(%)"] > 0),
+              (f"최근 기간도 수익인가 (평균 {b['평균(%)']:+}%)", b["평균(%)"] > 0)]
+    for label, ok in checks:
+        st.write("✅" if ok else "❌", label)
+    if all(ok for _, ok in checks):
+        st.success("통과. 소액으로 실전 확인을 해볼 수 있습니다.")
+    else:
+        st.error("아직 실전에 쓰기 이릅니다. 아래 2, 3번을 확인하세요.")
+
+    st.markdown("#### 2. 어디서 잃고 있나?")
+    tips = []
+    bear = done[done["시장"] == "약세"]["손익(만원)"].sum()
+    if bear < 0:
+        tips.append(f"약세장에서 {bear:,.0f}만원 → 약세장 기법을 '매수 안 함'으로 시험")
+    deep = done[done["차수"] > 1]["손익(만원)"].sum()
+    if deep < 0:
+        tips.append(f"추가매수한 거래에서 {deep:,.0f}만원 → 추가매수 간격을 넓히거나 없애기")
+    cut = (done["사유"] == "손절").mean() * 100 if len(done) else 0
+    if cut >= 25:
+        tips.append(f"손절이 {cut:.0f}% → 매수 조건에 '이평선 위(200)' 추가 시험")
+    for x in tips or ["뚜렷하게 손실이 몰린 곳은 없습니다."]:
+        st.warning(x)
+
+    st.markdown("#### 3. 무엇을 바꾸면 좋아지나?")
+    if st.button("자동으로 찾아보기", type="primary", key="b2_opt"):
+        tries = {"익절 1.5배": ("tp", 1.5), "익절 0.7배": ("tp", 0.7), "손절 0.7배": ("sl", 0.7),
+                 "손절 1.5배": ("sl", 1.5), "보유일 2배": ("hold", 2), "보유일 절반": ("hold", .5),
+                 "추가매수 없애기": ("adds", 0)}
+        best = None
+        for label, (key, m) in tries.items():
+            def mod(s):
+                if not s:
+                    return s
+                v = [] if key == "adds" else int(s[key] * m) if key == "hold" else round(s[key] * m, 2)
+                return {**s, key: v}
+            up, down = mod(cfg["up"]), mod(cfg["down"])
+            if (up, down) == (cfg["up"], cfg["down"]):
+                continue
+            x, y = halves(run_all(data, cfg, up, down))
+            if x["평균(%)"] > a["평균(%)"] and y["평균(%)"] > b["평균(%)"]:
+                if best is None or y["평균(%)"] > best[2]["평균(%)"]:
+                    best = (label, x, y, up)
+        st.session_state["b2_best"] = best or "없음"
+    best = st.session_state.get("b2_best")
+    if best == "없음":
+        st.info("앞·최근 기간이 모두 좋아지는 변경이 없습니다. 매수 조건을 바꿔보세요.")
+    elif best:
+        label, x, y, up = best
+        st.success(f"추천: **{label}**")
+        show(pd.DataFrame({"구분": ["현재", "변경 후"], "앞 평균(%)": [a["평균(%)"], x["평균(%)"]],
+                           "최근 평균(%)": [b["평균(%)"], y["평균(%)"]]}))
+        if st.button("추천 설정을 내 기법으로 저장", key="b2_apply"):
+            mine = dict(st.session_state["b2_mine"])
+            mine[f"{cfg['up_n']} + {label}"] = up
+            save_mine(save, mine)
+            st.rerun()
+        st.caption("과거 데이터로 고른 값이라 앞으로도 좋다는 보장은 없습니다.")
+
+    with st.expander("자세한 숫자 보기"):
+        for key in ("시장", "차수", "사유"):
+            show(pd.DataFrame([{key: k, **stats(g)} for k, g in done.groupby(key)]))
+
+
+# ───────── 본문 ─────────
+CSS = """<style>
+div[data-testid="stColumn"]:first-child {position: static !important; max-height: none !important;}
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] {
+    position: fixed !important; top: 12px; left: 8px; z-index: 1002; visibility: visible !important;}
+.lk-top-header {padding-left: 56px !important;}
+</style>"""
 
 
 def render(load_price, gs_load, gs_save):
+    st.markdown(CSS, unsafe_allow_html=True)
     if "b2_mine" not in st.session_state:
         st.session_state["b2_mine"] = gs_load("bt2_strategies") or {}
     strategies = {**PRESETS, **st.session_state["b2_mine"]}
+    try:
+        u = listing()
+    except Exception as e:
+        st.error(f"종목 목록 조회 실패: {e}")
+        return
+    names = dict(zip(u.Code, u.Name))
 
-    with st.expander("① 종목과 시장 기준", expanded=True):
-        try:
-            u = listing()
-        except Exception as e:
-            st.error(f"종목 목록 조회 실패: {e}")
-            return
-        a, b, c = st.columns(3)
-        cap = a.selectbox("시가총액(억) 이상", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_cap")
-        limit = b.number_input("최대 종목 수(시총순)", 10, 1500, 100, 10, key="b2_limit")
-        start = pd.Timestamp(c.date_input("시작일", date(2020, 1, 1), key="b2_start"))
-        names = dict(zip(u.Code, u.Name))
-        extra = st.multiselect("직접 추가", list(names), format_func=lambda x: f"{names[x]} {x}", key="b2_extra")
+    with st.sidebar:
+        run_btn = st.button("▶ 백테스트 실행", type="primary", use_container_width=True, key="b2_run")
+        with st.expander("📈 종목 설정", expanded=True):
+            cap = st.selectbox("시가총액(억) 이상", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_cap")
+            limit = st.number_input("최대 종목 수", 10, 1500, 100, 10, key="b2_limit")
+            start = pd.Timestamp(st.date_input("시작일", date(2020, 1, 1), key="b2_start"))
+            extra = st.multiselect("직접 추가", list(names), format_func=lambda x: f"{names[x]} {x}", key="b2_extra")
+        with st.expander("🎯 적용 기법", expanded=True):
+            up_n = st.selectbox("강세장 기법", list(strategies), key="b2_up")
+            dn_n = st.selectbox("약세장 기법", ["강세장과 동일", "매수 안 함"] + list(strategies), key="b2_dn")
+            kma = st.number_input("강세장 = 코스피 > N일선", 5, 250, 120, key="b2_kma")
+        up = strategies[up_n]
+        down = up if dn_n == "강세장과 동일" else strategies.get(dn_n)
+        with st.expander("📋 매수/매도 기준 요약", expanded=True):
+            st.markdown(f"##### 강세장\n{describe(up)}")
+            if dn_n != "강세장과 동일":
+                st.markdown(f"##### 약세장\n{describe(down)}")
+        editor(strategies, gs_save)
+
+    if run_btn:
         sel = u[u.cap >= cap]
         codes = list(dict.fromkeys(extra + list(sel.Code.head(int(limit)))))
-        st.caption(f"조건 충족 {len(sel)}종목 중 {len(codes)}종목 사용. 처음 조회는 종목이 많으면 몇 분 걸립니다.")
-        a, b, c = st.columns(3)
-        kma = a.number_input("강세장 기준: 코스피 > N일선", 5, 250, 120, key="b2_kma")
-        up_n = b.selectbox("강세장 기법", list(strategies), key="b2_up")
-        dn_n = c.selectbox("약세장 기법", ["강세장과 동일", "매수 안 함"] + list(strategies), key="b2_dn")
-    editor(strategies, gs_save)
-
-    up = strategies[up_n]
-    down = up if dn_n == "강세장과 동일" else strategies.get(dn_n)
-    if st.button("백테스트 실행", type="primary", use_container_width=True, key="b2_run"):
-        cfg = dict(start=start, up=up, down=down, label=f"강세: {up_n} / 약세: {dn_n}")
+        cfg = dict(start=start, up=up, down=down, up_n=up_n, label=f"강세 {up_n} / 약세 {dn_n}")
         data = load(load_price, [(x, names[x]) for x in codes], start, int(kma))
         st.session_state["b2_res"] = (cfg, data, run_all(data, cfg, up, down))
+        st.session_state.pop("b2_best", None)
     if "b2_res" not in st.session_state:
+        st.info("왼쪽 패널에서 설정하고 '백테스트 실행'을 누르세요. (폰: 왼쪽 위 화살표)")
         return
     cfg, data, t = st.session_state["b2_res"]
-    st.caption(f"현재 결과 → {cfg['label']} · {len(data)}종목 (설정을 바꾸면 다시 실행)")
+
+    t1, t2, t3, t4 = st.tabs(["📊 결과", "🔍 검증·개선", "⚖️ 기법 비교", "🔔 오늘의 신호"])
+    st.caption(f"{cfg['label']} · {len(data)}종목 · 설정을 바꾸면 다시 실행")
     if not len(t):
         st.info("거래가 없습니다. 조건을 완화해 보세요.")
         return
-
-    t1, t2, t3, t4 = st.tabs(["② 결과", "③ 검증·개선", "④ 종목별 기법 비교", "⑤ 오늘의 신호"])
     done = t[t["사유"] != "보유중"].sort_values("청산일")
     with t1:
-        for col, (k, v) in zip(st.columns(5), stats(t).items()):
-            col.metric(k, f"{v:,}")
-        st.caption("1회 1천만원 기준. 손익비율 = 번 돈 ÷ 잃은 돈(1 미만이면 손해)")
+        metrics(stats(t))
         if len(done):
-            st.line_chart(done.groupby("청산일")["손익(만원)"].sum().cumsum(), height=260)
-        rank = pd.DataFrame([dict(종목=n, 코드=cd, **stats(g)) for (n, cd), g in t.groupby(["종목", "코드"])])
+            st.line_chart(done.groupby("청산일")["손익(만원)"].sum().cumsum(), height=240)
+        rank = pd.DataFrame([dict(종목=n, 코드=c, **stats(g)) for (n, c), g in t.groupby(["종목", "코드"])])
         rank = rank.sort_values("총손익(만원)", ascending=False).reset_index(drop=True)
-        st.caption("표 왼쪽 칸을 눌러 종목을 선택하면 아래에 상세 리포트가 나옵니다.")
-        ev = st.dataframe(rank, use_container_width=True, hide_index=True,
+        st.caption("표 왼쪽 칸을 누르면 아래에 상세 리포트가 나옵니다.")
+        ev = st.dataframe(rank, use_container_width=True, hide_index=True, height=300,
                           on_select="rerun", selection_mode="single-row", key="b2_rank")
         picked = ev.selection.rows
         if picked and picked[0] < len(rank):
             name, code = rank.loc[picked[0], ["종목", "코드"]]
             report(data[(code, name)], t[t["코드"] == code], cfg, name, code)
-
     with t2:
-        mid = cfg["start"] + (pd.Timestamp(date.today()) - cfg["start"]) * 0.6
-        halves = lambda x: (stats(x[x["진입일"] < mid]), stats(x[x["진입일"] >= mid]))
-        a, b = halves(t)
-        if min(a["거래"], b["거래"]) < 30:
-            st.warning("판단 보류: 앞뒤 기간 중 거래가 30건 미만입니다.")
-        elif a["평균(%)"] > 0 and b["평균(%)"] > 0:
-            st.success("앞 기간과 뒤 기간 모두 평균 수익입니다.")
-        else:
-            st.error("한 기간 이상에서 평균 손실입니다. 실전 사용 전에 개선하세요.")
-        show(pd.DataFrame([dict(기간="앞 60%", **a), dict(기간="뒤 40%", **b)]))
-        for key in ("시장", "차수", "사유"):
-            st.markdown(f"**{key}별**")
-            show(pd.DataFrame([{key: k, **stats(g)} for k, g in done.groupby(key)]))
-        st.markdown("**하나씩 바꿔보기**")
-        if st.button("개선안 시험", key="b2_opt"):
-            tries = {"현재": {}, "익절 ×1.5": {"tp": 1.5}, "익절 ×0.7": {"tp": 0.7},
-                     "손절 ×0.7": {"sl": 0.7}, "손절 ×1.5": {"sl": 1.5},
-                     "보유일 ×2": {"hold": 2}, "보유일 ×0.5": {"hold": 0.5}, "추가매수 없음": {"adds": 0}}
-            rows = []
-            for label, ch in tries.items():
-                def mod(s):
-                    if not s:
-                        return s
-                    n = dict(s)
-                    for k, m in ch.items():
-                        n[k] = [] if k == "adds" else int(s[k] * m) if k == "hold" else s[k] * m
-                    return n
-                x, y = halves(run_all(data, cfg, mod(cfg["up"]), mod(cfg["down"])))
-                rows.append({"변경": label, "앞 평균(%)": x["평균(%)"], "뒤 평균(%)": y["평균(%)"],
-                             "앞 손익비율": x["손익비율"], "뒤 손익비율": y["손익비율"]})
-            r = pd.DataFrame(rows)
-            show(r)
-            good = r[(r["앞 평균(%)"] > r["앞 평균(%)"][0]) & (r["뒤 평균(%)"] > r["뒤 평균(%)"][0])]
-            st.info("두 기간 모두 나아진 변경: " + (", ".join(good["변경"]) or "없음"))
-
+        verify(t, done, cfg, data, gs_save)
     with t3:
         key = st.selectbox("종목", list(data), format_func=lambda x: x[1], key="b2_stock")
-        one = {key: data[key]}
-        rows = {n: run_all(one, cfg, s, s) for n, s in strategies.items()}
+        rows = {n: run_all({key: data[key]}, cfg, s, s) for n, s in strategies.items()}
         show(pd.DataFrame([dict(기법=n, **stats(x)) for n, x in rows.items()])
              .sort_values("총손익(만원)", ascending=False))
         pick = st.selectbox("차트에 표시할 기법", list(strategies), key="b2_chart")
         chart(data[key], rows[pick], strategies[pick], cfg["start"])
-
     with t4:
-        near = st.slider("근접 기준(%)", 1, 10, 3, key="b2_near")
-        board = []
-        for (code, name), d in data.items():
-            last = d.index[-1]
-            x = t[t["코드"] == code]
-            r = x.iloc[-1] if len(x) else None
-            s = cfg["up"] if d.kospi.iloc[-1] > d.kma.iloc[-1] else cfg["down"]
-            line = signals(d, s)[2] if s else None
-            row = {"상태": "매수대기", "종목": name, "기준일": last.date(), "현재가": d.close.iloc[-1]}
-            if r is not None and r["사유"] == "보유중":
-                row["상태"] = "매수신호" if r["진입일"] == last else "보유"
-                row.update({k: round(r[k]) for k in ("평균가", "익절가", "손절가", "추가매수가") if pd.notna(r[k])})
-            elif r is not None and r["청산일"] == last:
-                row["상태"] = f"청산({r['사유']})"
-            elif line is not None:
-                gap = (d.close.iloc[-1] / line.iloc[-1] - 1) * 100
-                row["기준선까지(%)"] = round(gap, 1)
-                if 0 <= gap <= near:
-                    row["상태"] = "매수근접"
-            board.append(row)
-        board = pd.DataFrame(board)
-        order = ["매수신호", "매수근접", "보유"]
-        board["_o"] = board["상태"].map(lambda x: order.index(x) if x in order else 2.5 if x.startswith("청산") else 4)
-        show(board.sort_values("_o").drop(columns="_o"), height=500)
-        st.caption("보유는 백테스트상 가상 보유입니다. 실제 잔고와 다를 수 있습니다.")
+        signal_board(t, cfg, data)
+
+
+def signal_board(t, cfg, data):
+    near = st.slider("근접 기준(%)", 1, 10, 3, key="b2_near")
+    board = []
+    for (code, name), d in data.items():
+        last = d.index[-1]
+        x = t[t["코드"] == code]
+        r = x.iloc[-1] if len(x) else None
+        s = cfg["up"] if d.kospi.iloc[-1] > d.kma.iloc[-1] else cfg["down"]
+        line = signals(d, s)[2] if s else None
+        row = {"상태": "매수대기", "종목": name, "기준일": last.date(), "현재가": d.close.iloc[-1]}
+        if r is not None and r["사유"] == "보유중":
+            row["상태"] = "매수신호" if r["진입일"] == last else "보유"
+            row.update({k: round(r[k]) for k in ("평균가", "익절가", "손절가", "추가매수가") if pd.notna(r[k])})
+        elif r is not None and r["청산일"] == last:
+            row["상태"] = f"청산({r['사유']})"
+        elif line is not None:
+            gap = (d.close.iloc[-1] / line.iloc[-1] - 1) * 100
+            row["기준선까지(%)"] = round(gap, 1)
+            if 0 <= gap <= near:
+                row["상태"] = "매수근접"
+        board.append(row)
+    board = pd.DataFrame(board)
+    order = {"매수신호": 0, "매수근접": 1, "보유": 2, "매수대기": 4}
+    board = board.sort_values("상태", key=lambda s: s.map(order).fillna(3))
+    show(board, height=500)
+    st.caption("보유는 백테스트상 가상 보유입니다. 실제 잔고와 다를 수 있습니다.")
