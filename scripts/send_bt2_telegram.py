@@ -26,10 +26,10 @@ def _find_price_loader():
     return None
 
 
-def _load_data_headless(load_price, picks, start_ts, kma: int):
+def _load_data_headless(load_price, picks, start_ts, kma: int, warmup_days: int = 500):
     import pandas as pd
 
-    a = (start_ts - timedelta(days=500)).strftime("%Y-%m-%d")
+    a = (start_ts - timedelta(days=warmup_days)).strftime("%Y-%m-%d")
     b = (date.today() + timedelta(days=1)).strftime("%Y-%m-%d")
     k = load_price("^KS11", a, b)
     if k is None or getattr(k, "empty", True):
@@ -63,6 +63,7 @@ def _build_card_html(
     cap: float,
     limit: int,
     kma: int,
+    board_days: int,
     total: int,
     counts: dict,
     items: dict,
@@ -70,7 +71,7 @@ def _build_card_html(
     header = (
         f"<b>📋 LK STOCK ANALYSIS · BT2</b>\n"
         f"<code>{html.escape(today_str)} · {html.escape(strategy)}</code>\n"
-        f"시총 {int(cap):,}억↑ · 상위 {limit} · KMA {kma} · {total}종목\n"
+        f"시총 {int(cap):,}억↑ · 상위 {limit} · KMA {kma} · 최근 {board_days}일 · {total}종목\n"
         f"──────────────────────"
     )
     summary = (
@@ -102,8 +103,11 @@ def main() -> None:
     strategy = os.environ.get("BT2_STRATEGY", "KC(20,2)+RSI(2,10) 2")
     cap = float(os.environ.get("BT2_CAP", "3000"))
     limit = int(os.environ.get("BT2_LIMIT", "300"))
-    start_ts = pd.Timestamp(os.environ.get("BT2_START", "2020-01-01"))
+    board_days = int(os.environ.get("BT2_BOARD_DAYS", "365"))
+    warmup_days = int(os.environ.get("BT2_WARMUP_DAYS", "365"))
     kma = int(os.environ.get("BT2_KMA", "120"))
+
+    start_ts = pd.Timestamp(date.today() - timedelta(days=board_days))
     today_str = date.today().isoformat()
 
     loader = _find_price_loader()
@@ -118,7 +122,7 @@ def main() -> None:
         u = listing_fn()
         sub = u[u["cap"] >= cap].head(limit)
         picks = list(zip(sub["Code"], sub["Name"]))
-        data = _load_data_headless(loader, picks, start_ts, kma)
+        data = _load_data_headless(loader, picks, start_ts, kma, warmup_days=warmup_days)
 
         strat = bt2.PRESETS.get(strategy) or next(iter(bt2.PRESETS.values()))
         cfg = {"start": start_ts, "up": strat, "down": strat, "up_n": strategy}
@@ -131,6 +135,7 @@ def main() -> None:
             cap=cap,
             limit=limit,
             kma=kma,
+            board_days=board_days,
             total=board["total"],
             counts=board["counts"],
             items=board["items"],
