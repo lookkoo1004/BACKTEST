@@ -585,7 +585,8 @@ def signal_board(t, cfg, data, key="b2_near"):
         r = x.iloc[-1] if len(x) else None
         s = cfg["up"] if d.kospi.iloc[-1] > d.kma.iloc[-1] else cfg["down"]
         line = signals(d, s)[2] if s else None
-        row = {"상태": "매수대기", "종목": name, "기준일": last.date(), "현재가": d.close.iloc[-1]}
+        row = {"상태": "매수대기", "종목": name, "손익": "-", "수익률(%)": np.nan,
+               "기준일": last.date(), "현재가": d.close.iloc[-1]}
         if r is not None and r["사유"] == "보유중":
             row["상태"] = "매수신호" if r["진입일"] == last else "보유"
             row.update({k: round(r[k]) for k in ("평균가", "익절가", "손절가", "추가매수가") if pd.notna(r[k])})
@@ -596,9 +597,40 @@ def signal_board(t, cfg, data, key="b2_near"):
             row["기준선까지(%)"] = round(gap, 1)
             if 0 <= gap <= near:
                 row["상태"] = "매수근접"
+        # 보유는 현재 평가손익, 오늘 청산은 확정손익 (비용 0.2% 반영)
+        if row["상태"] == "보유" or row["상태"].startswith("청산"):
+            row["수익률(%)"] = r["수익률(%)"]
+            row["손익"] = "▲ 수익" if r["수익률(%)"] > 0 else "▼ 손실"
         board.append(row)
     board = pd.DataFrame(board)
     order = {"매수신호": 0, "매수근접": 1, "보유": 2, "매수대기": 4}
     board = board.sort_values("상태", key=lambda s: s.map(order).fillna(3))
-    show(board, height=500)
-    st.caption("보유는 백테스트상 가상 보유입니다. 실제 잔고와 다를 수 있습니다.")
+    holding = board[board["상태"] == "보유"]["수익률(%)"]
+    a, b, c, e = st.columns(4)
+    a.metric("보유 종목", f"{len(holding)}개")
+    b.metric("수익 중", f"{(holding > 0).sum()}개")
+    c.metric("손실 중", f"{(holding <= 0).sum()}개")
+    e.metric("평균 수익률", f"{holding.mean():+.2f}%" if len(holding) else "-")
+
+    def pnl_color(v):
+        up = v == "▲ 수익" or (isinstance(v, float) and v > 0)
+        down = v == "▼ 손실" or (isinstance(v, float) and v <= 0)
+        if up:
+            return "color:#fff; background-color:rgba(239,68,68,0.55); font-weight:700"
+        if down:
+            return "color:#fff; background-color:rgba(59,130,246,0.55); font-weight:700"
+        return ""
+
+    def state_color(v):
+        colors = {"매수신호": "#fbbf24", "매수근접": "#a78bfa", "보유": "#2dd4bf"}
+        return f"color:{colors[v]}; font-weight:700" if v in colors else ""
+
+    prices = [x for x in ("현재가", "평균가", "익절가", "손절가", "추가매수가") if x in board]
+    fmt = {x: "{:,.0f}" for x in prices}
+    fmt["수익률(%)"] = "{:+.2f}%"
+    if "기준선까지(%)" in board:
+        fmt["기준선까지(%)"] = "{:+.1f}%"
+    styled = (board.style.map(pnl_color, subset=["손익", "수익률(%)"])
+              .map(state_color, subset=["상태"]).format(fmt, na_rep="-"))
+    show(styled, height=min(500, 40 + 36 * len(board)))
+    st.caption("빨강 = 수익, 파랑 = 손실. 보유와 손익은 백테스트상 가상 매매 기준이라 실제 잔고와 다릅니다.")
