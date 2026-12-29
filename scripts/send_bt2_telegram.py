@@ -1,3 +1,4 @@
+import html
 import os
 import sys
 import urllib.parse
@@ -47,12 +48,47 @@ def _load_data_headless(load_price, picks, start_ts, kma: int):
     return data
 
 
-def _fmt_bucket(label: str, names: list[str], limit: int = 12) -> str:
-    if not names:
-        return f"• {label}: 없음"
-    shown = names[:limit]
-    extra = f" 외 {len(names) - limit}개" if len(names) > limit else ""
-    return f"• {label}: {', '.join(shown)}{extra}"
+def _fmt_section(emoji: str, title: str, rows: list[str], limit: int = 12) -> str:
+    if not rows:
+        return f"{emoji} <b>{html.escape(title)} (0)</b>\n• 없음"
+    shown = rows[:limit]
+    extra = f"\n• <i>외 {len(rows) - limit}개</i>" if len(rows) > limit else ""
+    body = "\n".join(f"• {r}" for r in shown)
+    return f"{emoji} <b>{html.escape(title)} ({len(rows)})</b>\n{body}{extra}"
+
+
+def _build_card_html(
+    today_str: str,
+    strategy: str,
+    cap: float,
+    limit: int,
+    kma: int,
+    total: int,
+    counts: dict,
+    items: dict,
+) -> str:
+    header = (
+        f"<b>📋 LK STOCK ANALYSIS · BT2</b>\n"
+        f"<code>{html.escape(today_str)} · {html.escape(strategy)}</code>\n"
+        f"시총 {int(cap):,}억↑ · 상위 {limit} · KMA {kma} · {total}종목\n"
+        f"──────────────────────"
+    )
+    summary = (
+        f"신호 <b>{counts.get('매수신호', 0)}</b> · "
+        f"보유 <b>{counts.get('보유', 0)}</b> · "
+        f"청산 <b>{counts.get('매도/청산', 0)}</b> · "
+        f"근접 <b>{counts.get('매수근접', 0)}</b>"
+    )
+
+    def esc_list(vals):
+        return [html.escape(str(v)) for v in vals]
+
+    sec_buy = _fmt_section("🟢", "매수신호", esc_list(items.get("매수신호", [])))
+    sec_sell = _fmt_section("🔴", "매도/청산", esc_list(items.get("매도/청산", [])))
+    sec_near = _fmt_section("🟡", "매수근접", esc_list(items.get("매수근접", [])))
+    sec_hold = _fmt_section("🔵", "보유", esc_list(items.get("보유", [])), limit=15)
+
+    return "\n\n".join([header, summary, sec_buy, sec_sell, sec_near, sec_hold])[:4000]
 
 
 def main() -> None:
@@ -68,16 +104,15 @@ def main() -> None:
     limit = int(os.environ.get("BT2_LIMIT", "300"))
     start_ts = pd.Timestamp(os.environ.get("BT2_START", "2020-01-01"))
     kma = int(os.environ.get("BT2_KMA", "120"))
-
-    lines = [
-        f"📋 LK STOCK ANALYSIS · BT2 현황판 ({date.today().isoformat()})",
-        f"기법: {strategy} · 시총 {int(cap):,}억↑ · 상위 {limit}종목 · KMA {kma}",
-    ]
+    today_str = date.today().isoformat()
 
     loader = _find_price_loader()
     if loader is None or not hasattr(bt2, "build_signal_board"):
         presets = getattr(bt2, "PRESETS", {})
-        lines.append(f"⚠️ 로더/집계함수 미연결 (PRESETS={len(presets)}개)")
+        text = (
+            f"<b>📋 LK STOCK ANALYSIS · BT2</b>\n"
+            f"⚠️ 로더/집계함수 미연결 (PRESETS={len(presets)}개)"
+        )
     else:
         listing_fn = getattr(bt2.listing, "__wrapped__", bt2.listing)
         u = listing_fn()
@@ -89,21 +124,26 @@ def main() -> None:
         cfg = {"start": start_ts, "up": strat, "down": strat, "up_n": strategy}
         trades_df = bt2.run_all(data, cfg, strat, strat)
         board = bt2.build_signal_board(loader, trades_df, cfg, data)
-        c = board["counts"]
-        it = board["items"]
 
-        lines.append(
-            f"매수신호 {c['매수신호']}개 · 보유 {c['보유']}개 · "
-            f"매도/청산 {c['매도/청산']}개 · 매수근접 {c['매수근접']}개 ({board['total']}종목)"
+        text = _build_card_html(
+            today_str=today_str,
+            strategy=strategy,
+            cap=cap,
+            limit=limit,
+            kma=kma,
+            total=board["total"],
+            counts=board["counts"],
+            items=board["items"],
         )
-        lines.append(_fmt_bucket("매수신호", it["매수신호"]))
-        lines.append(_fmt_bucket("매도/청산", it["매도/청산"]))
-        lines.append(_fmt_bucket("매수근접", it["매수근접"]))
-        lines.append(_fmt_bucket("보유", it["보유"], limit=15))
 
-    text = "\n".join(lines)[:4000]
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    data_payload = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode("utf-8")
+    payload = {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": "true",
+    }
+    data_payload = urllib.parse.urlencode(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data_payload, method="POST")
     with urllib.request.urlopen(req, timeout=60) as resp:
         print("Telegram response:", resp.read().decode("utf-8"))
