@@ -1,0 +1,26 @@
+name: BT2 Telegram Signal Board (15:45 KST)
+
+on:
+  schedule:
+    - cron: "45 6 * * 1-5" # KST 15:45 (월~금)
+  workflow_dispatch:
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BT2_STRATEGY: "KC(20,2)+RSI(2,10) 2"
+          BT2_CAP: "3000"
+          BT2_LIMIT: "300"
+          BT2_START: "2020-01-01"
+          BT2_KMA: "120"
+          SKIP_NON_TRADING_DAY: "1"
+        run: python scripts/send_bt2_telegram.py
