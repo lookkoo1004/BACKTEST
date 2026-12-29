@@ -497,33 +497,35 @@ def render(load_price, gs_load, gs_save):
 
         board_title = f"📋 기법 현황판 · {up_n}" + ("" if dn_n == "강세장과 동일" else f" / {dn_n}")
         with st.expander("📋 기법 현황판 (독립 조회)", expanded=False):
-            c1, c2, c3, c4 = st.columns([2.2, 1.2, 1.1, 1.0])
-            strat_names = list(strategies)
-            default_idx = strat_names.index(up_n) if up_n in strat_names else 0
-            board_strat_n = c1.selectbox("현황판 기법", strat_names, index=default_idx, key="b2_board_strat")
-            board_cap = c2.selectbox("시총(억)↑", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_board_cap")
-            board_n = c3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_board_n")
-            scan_btn = c4.button("즉시 조회", use_container_width=True, key="b2_board_scan")
+                c1, c2, c3, c4 = st.columns([2.2, 1.2, 1.1, 1.0])
+                strat_names = list(strategies)
+                default_idx = strat_names.index(up_n) if up_n in strat_names else 0
+                board_strat_n = c1.selectbox("현황판 기법", strat_names, index=default_idx, key="b2_board_strat")
+                board_cap = c2.selectbox("시총(억)↑", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_board_cap")
+                board_n = c3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_board_n")
+                scan_btn = c4.button("즉시 조회", use_container_width=True, key="b2_board_scan")
 
-            watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
-            cache_key = (board_strat_n, board_cap, board_n, tuple(watch_codes), date.today().isoformat())
-            cache = st.session_state.get("b2_board_cache")
+                board_days = 365
+                board_start = pd.Timestamp(date.today() - timedelta(days=board_days))
+                watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
+                cache_key = (board_strat_n, board_cap, board_n, board_days, tuple(watch_codes), date.today().isoformat())
+                cache = st.session_state.get("b2_board_cache")
 
-            if scan_btn or (cache and cache[0] == cache_key):
-                if scan_btn or cache is None:
-                    pool = list(dict.fromkeys(watch_codes + list(u[u.cap >= board_cap].Code.head(board_n))))
-                    cfg_b = dict(start=start, up=strategies[board_strat_n], down=strategies[board_strat_n], up_n=board_strat_n)
-                    data_b = load(load_price, [(c, names[c]) for c in pool], start, int(kma))
-                    t_b = run_all(data_b, cfg_b, cfg_b["up"], cfg_b["down"])
-                    st.session_state["b2_board_cache"] = (cache_key, cfg_b, data_b, t_b)
+                if scan_btn or (cache and cache[0] == cache_key):
+                    if scan_btn or cache is None:
+                        pool = list(dict.fromkeys(watch_codes + list(u[u.cap >= board_cap].Code.head(board_n))))
+                        cfg_b = dict(start=board_start, up=strategies[board_strat_n], down=strategies[board_strat_n], up_n=board_strat_n)
+                        data_b = load(load_price, [(c, names[c]) for c in pool], board_start, int(kma))
+                        t_b = run_all(data_b, cfg_b, cfg_b["up"], cfg_b["down"])
+                        st.session_state["b2_board_cache"] = (cache_key, cfg_b, data_b, t_b)
+                    else:
+                        _, cfg_b, data_b, t_b = cache
+
+                    st.caption(f"기법: {board_strat_n} · 시총 {board_cap:,}억↑ · 최근 {board_days}일 · {len(data_b)}종목(관심 포함)")
+                    status_board(t_b, cfg_b, data_b, key="b2_board_tbl")
                 else:
-                    _, cfg_b, data_b, t_b = cache
-
-                st.caption(f"기법: {board_strat_n} · 시총 {board_cap:,}억↑ · {len(data_b)}종목(관심 포함)")
-                status_board(t_b, cfg_b, data_b, key="b2_board_tbl")
-            else:
-                st.caption(f"선택 기준: {board_strat_n} / 시총 {board_cap:,}억↑ / 상위 {board_n}종목")
-                st.info("'즉시 조회'를 누르면 왼쪽 백테스트 실행 없이 현황판을 불러옵니다.")
+                    st.caption(f"선택 기준: {board_strat_n} / 시총 {board_cap:,}억↑ / 상위 {board_n}종목 · 최근 {board_days}일")
+                    st.info("'즉시 조회'를 누르면 왼쪽 백테스트 실행 없이 현황판을 불러옵니다.")
 
         body(load_price, gs_load, gs_save, u, names, strategies, run_btn,
              (cap, limit, start, extra, up_n, dn_n, kma, up, down))
