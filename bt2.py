@@ -124,15 +124,22 @@ PRESETS = {
 
 
 # ───────── 데이터 · 계산 ─────────
-@st.cache_data(ttl=86400)
+@st.cache_data(ttl=3600)
 def listing():
-    import FinanceDataReader as fdr
-    df = fdr.StockListing("KRX")
-    df = df[df["Market"].astype(str).str.match("KOSPI|KOSDAQ")]
-    df = df.assign(cap=pd.to_numeric(df["Marcap"], errors="coerce") / 1e8).dropna(subset=["cap"])
-    if df.empty:
-        raise ValueError("시가총액 데이터가 비어 있음")
-    return df.sort_values("cap", ascending=False)[["Code", "Name", "cap"]]
+    """최근 14일 저장 파일 중 시총이 채워진 가장 최신 것을 사용."""
+    base = "https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/master/data/listing/krx/"
+    for back in range(15):
+        day = date.today() - timedelta(days=back)
+        try:
+            df = pd.read_csv(f"{base}{day:%Y-%m-%d}.csv", dtype={"Code": str})
+        except Exception:
+            continue
+        df = df[df["Market"].astype(str).str.match("KOSPI|KOSDAQ")]
+        df = df.assign(cap=pd.to_numeric(df["Marcap"], errors="coerce") / 1e8)
+        df = df[df["cap"] > 0]
+        if len(df) > 1000:  # 비어 있거나 덜 채워진 파일은 건너뜀
+            return df.sort_values("cap", ascending=False)[["Code", "Name", "cap"]]
+    raise ValueError("최근 14일의 시가총액 파일을 불러오지 못했습니다. 잠시 후 새로고침하세요.")
 
 
 def signals(d, s):
