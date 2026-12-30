@@ -24,8 +24,8 @@ jobs:
           BT2_KMA: "120"
           SKIP_NON_TRADING_DAY: "1"
         run: PYTHONPATH=. python scripts/send_bt2_telegram.py
-        
-    - name: 관심기법 매수신호
+
+      - name: 관심기법 매수신호
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
