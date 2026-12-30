@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import screener
 from screener import (
     build_universe,
     filter_above_ma,
@@ -120,6 +121,28 @@ def build_buy_only_telegram_messages(
     return messages
 
 
+def _resolve_load_price(bt2_mod) -> object:
+    candidates = [
+        "load_price",
+        "load_ohlcv",
+        "fetch_price",
+        "fetch_ohlcv",
+        "get_price",
+        "get_ohlcv",
+    ]
+    for mod in (bt2_mod, screener):
+        for name in candidates:
+            fn = getattr(mod, name, None)
+            if callable(fn):
+                return fn
+
+    bt2_attrs = [k for k in dir(bt2_mod) if "price" in k.lower() or "load" in k.lower() or "ohlcv" in k.lower()]
+    scr_attrs = [k for k in dir(screener) if "price" in k.lower() or "load" in k.lower() or "ohlcv" in k.lower()]
+    raise AttributeError(
+        f"가격 로딩 함수를 찾지 못했습니다. bt2 후보={bt2_attrs}, screener 후보={scr_attrs}"
+    )
+
+
 def main():
     cfg_path = ROOT / "config" / "fav_strategies.json"
     rules = load_fav_strategies(cfg_path)
@@ -127,17 +150,15 @@ def main():
         print("활성화된 관심기법이 없습니다.")
         return
 
-    # bt2.py의 strategies, load, load_price, run_all, build_signal_board, names, u 를
-    # 모듈 임포트 시 Streamlit UI가 실행되지 않도록 분리한 뒤 호출하세요.
     import bt2  # noqa: F401
 
     strategies = getattr(bt2, "STRATEGIES", {}) or getattr(bt2, "strategies", {})
     names = getattr(bt2, "NAMES", {}) or getattr(bt2, "names", {})
-    universe_df = getattr(bt2, "UNIVERSE_DF", None)
-    load_price = getattr(bt2, "load_price")
-    load_data = getattr(bt2, "load")
-    run_all = getattr(bt2, "run_all")
-    build_signal_board = getattr(bt2, "build_signal_board")
+    universe_df = getattr(bt2, "UNIVERSE_DF", None) or getattr(screener, "UNIVERSE_DF", None)
+    load_price = _resolve_load_price(bt2)
+    load_data = getattr(bt2, "load", None) or getattr(screener, "load", None)
+    run_all = getattr(bt2, "run_all", None) or getattr(screener, "run_all", None)
+    build_signal_board = getattr(bt2, "build_signal_board", None) or getattr(screener, "build_signal_board", None)
     kma = int(os.getenv("KOSPI_MA_DAYS", "120"))
 
     days = 365
