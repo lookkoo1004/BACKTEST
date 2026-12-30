@@ -105,6 +105,12 @@ def vol_up(d, n, k):
 def rel_str(d, n, k):
     return (d.close.pct_change(n) - d.kospi.pct_change(n)) * 100 > k, None
 
+@ind("상승장악형", 0, 0.0)
+def bullish_engulfing(d, n, k):
+    prev_bear = d.close.shift(1) < d.open.shift(1)
+    cur_bull = d.close > d.open
+    engulfs = (d.open <= d.close.shift(1)) & (d.close >= d.open.shift(1))
+    return (prev_bear & cur_bull & engulfs).fillna(False), None
 
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
     return dict(buy=[list(x) for x in buy], sell=[list(x) for x in sell],
