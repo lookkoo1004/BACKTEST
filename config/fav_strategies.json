@@ -8,8 +8,8 @@
     "enabled": true
   },
   {
-    "name": "KC20_2_RSI2_10_3000억_300",
-    "strategy": "KC(20,2)+RSI(2,10)",
+    "name": "KC(20,2)+RSI(2,10) 2_3000억_300",
+    "strategy": "KC(20,2)+RSI(2,10) 2",
     "min_cap": 3000,
     "top_n": 300,
     "above_ma200": false,
