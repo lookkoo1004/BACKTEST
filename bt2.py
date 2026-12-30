@@ -113,12 +113,21 @@ def rel_str(d, n, k):
     return (d.close.pct_change(n) - d.kospi.pct_change(n)) * 100 > k, None
 
 
-@ind("상승장악형", 0, 0.0)
+@ind("상승장악형", 200, 0.0)
 def bullish_engulfing(d, n, k):
-    prev_bear = d.close.shift(1) < d.open.shift(1)
+    ma_n = 200 if not n or int(n) < 2 else int(n)
+    ma = d.close.rolling(ma_n).mean()
+    above_ma = d.close > ma
+
+    prev_open = d.open.shift(1)
+    prev_close = d.close.shift(1)
+    prev_bear = prev_close < prev_open
+
     cur_bull = d.close > d.open
-    engulfs = (d.open <= d.close.shift(1)) & (d.close >= d.open.shift(1))
-    return (prev_bear & cur_bull & engulfs).fillna(False), None
+    engulfs_body = (d.open < prev_close) & (d.close > prev_open)
+
+    sig = above_ma & prev_bear & cur_bull & engulfs_body
+    return sig.fillna(False), ma
 
 
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
