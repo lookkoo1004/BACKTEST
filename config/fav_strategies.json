@@ -1,0 +1,18 @@
+[
+  {
+    "name": "상승장악형_3000억_300_200MA",
+    "strategy": "상승장악형",
+    "min_cap": 3000,
+    "top_n": 300,
+    "above_ma200": true,
+    "enabled": true
+  },
+  {
+    "name": "KC20_2_RSI2_10_3000억_300",
+    "strategy": "KC(20,2)+RSI(2,10)",
+    "min_cap": 3000,
+    "top_n": 300,
+    "above_ma200": false,
+    "enabled": true
+  }
+]
