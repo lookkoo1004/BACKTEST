@@ -1,6 +1,9 @@
 import json
 import os
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import date
 from pathlib import Path
 
@@ -14,8 +17,41 @@ from screener import (
     filter_buy_signals_from_board,
     filter_buy_signals_from_trades,
     get_board_start,
-    send_telegram_message,
 )
+
+
+def send_telegram_message(text: str) -> bool:
+    token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not token or not chat_id:
+        print("[WARN] TELEGRAM_BOT_TOKEN 또는 TELEGRAM_CHAT_ID가 비어 있습니다.")
+        return False
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    ok_all = True
+    chunk_size = 3900
+
+    for i in range(0, len(text), chunk_size):
+        chunk = text[i : i + chunk_size]
+        payload = urllib.parse.urlencode(
+            {
+                "chat_id": chat_id,
+                "text": chunk,
+                "disable_web_page_preview": "true",
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(url, data=payload, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+                if resp.status != 200:
+                    print(f"[ERROR] Telegram HTTP {resp.status}: {body}")
+                    ok_all = False
+        except urllib.error.URLError as exc:
+            print(f"[ERROR] Telegram 전송 실패: {exc}")
+            ok_all = False
+
+    return ok_all
 
 
 def load_fav_strategies(path: Path) -> list[dict]:
