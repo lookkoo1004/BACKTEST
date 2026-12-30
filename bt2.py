@@ -6,6 +6,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from screener import (
+    build_universe,
+    filter_buy_signals_from_board,
+    filter_buy_signals_from_trades,
+    get_board_start,
+)
+
 # ───────── 지표 (새 지표는 함수 하나 + @ind 한 줄) ─────────
 IND = {}  # 이름: (함수, 기본 n, 기본 k)
 
@@ -105,12 +112,14 @@ def vol_up(d, n, k):
 def rel_str(d, n, k):
     return (d.close.pct_change(n) - d.kospi.pct_change(n)) * 100 > k, None
 
+
 @ind("상승장악형", 0, 0.0)
 def bullish_engulfing(d, n, k):
     prev_bear = d.close.shift(1) < d.open.shift(1)
     cur_bull = d.close > d.open
     engulfs = (d.open <= d.close.shift(1)) & (d.close >= d.open.shift(1))
     return (prev_bear & cur_bull & engulfs).fillna(False), None
+
 
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
     return dict(buy=[list(x) for x in buy], sell=[list(x) for x in sell],
@@ -376,7 +385,6 @@ def editor(strategies, save):
                 n0 = src[1] if len(src) > 1 else 20
                 k0 = src[2] if len(src) > 2 else 0.0
 
-                # 기간이 없는 패턴형 지표(예: 상승장악형)는 0 허용 또는 2로 보정
                 if name in ("상승장악형",):
                     n = 0
                 else:
@@ -579,37 +587,88 @@ def render(load_price, gs_load, gs_save):
             html = summary(up, "" if same else "강세장") + ("" if same else summary(down, "약세장"))
             st.markdown(html, unsafe_allow_html=True)
 
-        board_title = f"📋 기법 현황판 · {up_n}" + ("" if dn_n == "강세장과 동일" else f" / {dn_n}")
         with st.expander("📋 기법 현황판 (독립 조회)", expanded=False):
-                c1, c2, c3, c4 = st.columns([2.2, 1.2, 1.1, 1.0])
-                strat_names = list(strategies)
-                default_idx = strat_names.index(up_n) if up_n in strat_names else 0
-                board_strat_n = c1.selectbox("현황판 기법", strat_names, index=default_idx, key="b2_board_strat")
-                board_cap = c2.selectbox("시총(억)↑", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_board_cap")
-                board_n = c3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_board_n")
-                scan_btn = c4.button("즉시 조회", use_container_width=True, key="b2_board_scan")
+            c1, c2, c3, c4 = st.columns([2.2, 1.2, 1.1, 1.0])
+            strat_names = list(strategies)
+            default_idx = strat_names.index(up_n) if up_n in strat_names else 0
+            board_strat_n = c1.selectbox("현황판 기법", strat_names, index=default_idx, key="b2_board_strat")
+            board_cap = c2.selectbox("시총(억)↑", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_board_cap")
+            board_n = c3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_board_n")
+            scan_btn = c4.button("즉시 조회", use_container_width=True, key="b2_board_scan")
 
-                board_days = 365
-                board_start = pd.Timestamp(date.today() - timedelta(days=board_days))
-                watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
-                cache_key = (board_strat_n, board_cap, board_n, board_days, tuple(watch_codes), date.today().isoformat())
-                cache = st.session_state.get("b2_board_cache")
+            board_days = 365
+            board_start = pd.Timestamp(date.today() - timedelta(days=board_days))
+            watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
+            cache_key = (board_strat_n, board_cap, board_n, board_days, tuple(watch_codes), date.today().isoformat())
+            cache = st.session_state.get("b2_board_cache")
 
-                if scan_btn or (cache and cache[0] == cache_key):
-                    if scan_btn or cache is None:
-                        pool = list(dict.fromkeys(watch_codes + list(u[u.cap >= board_cap].Code.head(board_n))))
-                        cfg_b = dict(start=board_start, up=strategies[board_strat_n], down=strategies[board_strat_n], up_n=board_strat_n)
-                        data_b = load(load_price, [(c, names[c]) for c in pool], board_start, int(kma))
-                        t_b = run_all(data_b, cfg_b, cfg_b["up"], cfg_b["down"])
-                        st.session_state["b2_board_cache"] = (cache_key, cfg_b, data_b, t_b)
-                    else:
-                        _, cfg_b, data_b, t_b = cache
-
-                    st.caption(f"기법: {board_strat_n} · 시총 {board_cap:,}억↑ · 최근 {board_days}일 · {len(data_b)}종목(관심 포함)")
-                    status_board(t_b, cfg_b, data_b, key="b2_board_tbl")
+            if scan_btn or (cache and cache[0] == cache_key):
+                if scan_btn or cache is None:
+                    pool = list(dict.fromkeys(watch_codes + list(u[u.cap >= board_cap].Code.head(board_n))))
+                    cfg_b = dict(start=board_start, up=strategies[board_strat_n], down=strategies[board_strat_n], up_n=board_strat_n)
+                    data_b = load(load_price, [(c, names[c]) for c in pool], board_start, int(kma))
+                    t_b = run_all(data_b, cfg_b, cfg_b["up"], cfg_b["down"])
+                    st.session_state["b2_board_cache"] = (cache_key, cfg_b, data_b, t_b)
                 else:
-                    st.caption(f"선택 기준: {board_strat_n} / 시총 {board_cap:,}억↑ / 상위 {board_n}종목 · 최근 {board_days}일")
-                    st.info("'즉시 조회'를 누르면 왼쪽 백테스트 실행 없이 현황판을 불러옵니다.")
+                    _, cfg_b, data_b, t_b = cache
+
+                st.caption(f"기법: {board_strat_n} · 시총 {board_cap:,}억↑ · 최근 {board_days}일 · {len(data_b)}종목(관심 포함)")
+                status_board(t_b, cfg_b, data_b, key="b2_board_tbl")
+            else:
+                st.caption(f"선택 기준: {board_strat_n} / 시총 {board_cap:,}억↑ / 상위 {board_n}종목 · 최근 {board_days}일")
+                st.info("'즉시 조회'를 누르면 왼쪽 백테스트 실행 없이 현황판을 불러옵니다.")
+
+        with st.expander("🔍 매수조건 검색기 (시총·기법·상위N)", expanded=False):
+            s1, s2, s3, s4 = st.columns([2.2, 1.2, 1.1, 1.0])
+            strat_names = list(strategies)
+            default_idx = strat_names.index(up_n) if up_n in strat_names else 0
+            scr_strat_n = s1.selectbox("검색 기법", strat_names, index=default_idx, key="b2_scr_strat")
+            scr_cap = s2.selectbox("시총(억)↑", [3000, 5000, 10000, 50000, 100000], index=2, key="b2_scr_cap")
+            scr_n = s3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_scr_n")
+            scr_btn = s4.button("매수 검색", use_container_width=True, key="b2_scr_btn")
+
+            scr_days = 365
+            scr_start = get_board_start(scr_days)
+            watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
+            scr_key = (scr_strat_n, scr_cap, scr_n, scr_days, tuple(watch_codes), date.today().isoformat())
+            scr_cache = st.session_state.get("b2_scr_cache")
+
+            if scr_btn or (scr_cache and scr_cache[0] == scr_key):
+                if scr_btn or scr_cache is None:
+                    pool = build_universe(u, scr_cap, scr_n, watch_codes)
+                    cfg_s = dict(
+                        start=scr_start,
+                        up=strategies[scr_strat_n],
+                        down=strategies[scr_strat_n],
+                        up_n=scr_strat_n,
+                    )
+                    data_s = load(load_price, [(c, names[c]) for c in pool if c in names], scr_start, int(kma))
+                    t_s = run_all(data_s, cfg_s, cfg_s["up"], cfg_s["down"])
+                    board_s = build_signal_board(load_price, t_s, cfg_s, data_s)
+                    buy_df = filter_buy_signals_from_board(board_s)
+                    if len(buy_df) == 0:
+                        buy_df = filter_buy_signals_from_trades(t_s, names, scr_strat_n)
+                    st.session_state["b2_scr_cache"] = (scr_key, len(data_s), buy_df)
+                else:
+                    _, _, buy_df = scr_cache
+
+                pool_len = st.session_state["b2_scr_cache"][1]
+                st.caption(f"기법: {scr_strat_n} · 시총 {scr_cap:,}억↑ · 상위 {scr_n} · 최근 {scr_days}일 · {pool_len}종목")
+                st.metric("매수조건 충족 종목", f"{len(buy_df)}개")
+                if len(buy_df):
+                    st.dataframe(buy_df, use_container_width=True, hide_index=True)
+                    st.download_button(
+                        "CSV 다운로드",
+                        buy_df.to_csv(index=False).encode("utf-8-sig"),
+                        file_name=f"buy_signals_{date.today().isoformat()}.csv",
+                        mime="text/csv",
+                        key="b2_scr_dl",
+                    )
+                else:
+                    st.info("선택한 조건에서 오늘 기준 매수신호 종목이 없습니다.")
+            else:
+                st.caption(f"선택 기준: {scr_strat_n} / 시총 {scr_cap:,}억↑ / 상위 {scr_n}종목 · 최근 {scr_days}일")
+                st.info("'매수 검색'을 누르면 왼쪽 백테스트 실행 없이 매수신호 종목만 조회합니다.")
 
         body(load_price, gs_load, gs_save, u, names, strategies, run_btn,
              (cap, limit, start, extra, up_n, dn_n, kma, up, down))
@@ -813,6 +872,7 @@ def signal_board(t, cfg, data, key="b2_near"):
               .map(state_color, subset=["상태"]).format(fmt, na_rep="-"))
     show(styled, height=min(500, 40 + 36 * len(board)))
     st.caption("빨강 = 수익, 파랑 = 손실. 보유와 손익은 백테스트상 가상 매매 기준이라 실제 잔고와 다릅니다.")
+
 
 def build_signal_board(load_price, trades_df, cfg, data):
     """status_board()와 동일한 기준으로 카운트·종목 목록을 반환 (UI 비의존)."""
