@@ -8,29 +8,25 @@ on:
 jobs:
   notify:
     runs-on: ubuntu-latest
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      SHEET_ID: ${{ secrets.SHEET_ID }}
+      GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - run: pip install -r requirements.txt gspread
+
+      - name: 기존 신호 현황
+        env:
           BT2_STRATEGY: "KC(20,2)+RSI(2,10) 2"
           BT2_CAP: "3000"
           BT2_LIMIT: "300"
-          BT2_START: "2020-01-01"
           BT2_KMA: "120"
-          SKIP_NON_TRADING_DAY: "1"
         run: PYTHONPATH=. python scripts/send_bt2_telegram.py
 
       - name: 관심기법 매수신호
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SHEET_ID: ${{ secrets.SHEET_ID }}
-          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
-        run: |
-          pip install gspread
-          PYTHONPATH=. python scripts/send_bt2_telegram.py
+        run: PYTHONPATH=. python scripts/notify_fav_strategies.py
