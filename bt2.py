@@ -8,6 +8,7 @@ import streamlit as st
 
 from screener import (
     build_universe,
+    filter_above_ma,
     filter_buy_signals_from_board,
     filter_buy_signals_from_trades,
     get_board_start,
@@ -636,10 +637,24 @@ def render(load_price, gs_load, gs_save):
             scr_n = s3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_scr_n")
             scr_btn = s4.button("매수 검색", use_container_width=True, key="b2_scr_btn")
 
+            scr_above_ma200 = st.checkbox(
+                "종목 200일선 위만",
+                value=(scr_strat_n == "상승장악형"),
+                key="b2_scr_ma200",
+            )
+
             scr_days = 365
             scr_start = get_board_start(scr_days)
             watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
-            scr_key = (scr_strat_n, scr_cap, scr_n, scr_days, tuple(watch_codes), date.today().isoformat())
+            scr_key = (
+                scr_strat_n,
+                scr_cap,
+                scr_n,
+                scr_days,
+                scr_above_ma200,
+                tuple(watch_codes),
+                date.today().isoformat(),
+            )
             scr_cache = st.session_state.get("b2_scr_cache")
 
             if scr_btn or (scr_cache and scr_cache[0] == scr_key):
@@ -657,12 +672,16 @@ def render(load_price, gs_load, gs_save):
                     buy_df = filter_buy_signals_from_board(board_s)
                     if len(buy_df) == 0:
                         buy_df = filter_buy_signals_from_trades(t_s, names, scr_strat_n)
-                    st.session_state["b2_scr_cache"] = (scr_key, len(data_s), buy_df)
+                    if scr_above_ma200 and len(buy_df) > 0:
+                        buy_df = filter_above_ma(buy_df, data_s, ma_len=200)
+                    pool_len = len(data_s)
+                    st.session_state["b2_scr_cache"] = (scr_key, pool_len, buy_df)
                 else:
-                    _, _, buy_df = scr_cache
+                    _, pool_len, buy_df = scr_cache
 
                 pool_len = st.session_state["b2_scr_cache"][1]
-                st.caption(f"기법: {scr_strat_n} · 시총 {scr_cap:,}억↑ · 상위 {scr_n} · 최근 {scr_days}일 · {pool_len}종목")
+                ma_label = " · 200일선↑" if scr_above_ma200 else ""
+                st.caption(f"기법: {scr_strat_n} · 시총 {scr_cap:,}억↑ · 상위 {scr_n} · 최근 {scr_days}일 · {pool_len}종목{ma_label}")
                 st.metric("매수조건 충족 종목", f"{len(buy_df)}개")
                 if len(buy_df):
                     st.dataframe(buy_df, use_container_width=True, hide_index=True)
@@ -676,7 +695,8 @@ def render(load_price, gs_load, gs_save):
                 else:
                     st.info("선택한 조건에서 오늘 기준 매수신호 종목이 없습니다.")
             else:
-                st.caption(f"선택 기준: {scr_strat_n} / 시총 {scr_cap:,}억↑ / 상위 {scr_n}종목 · 최근 {scr_days}일")
+                ma_hint = " · 200일선↑" if scr_above_ma200 else ""
+                st.caption(f"선택 기준: {scr_strat_n} / 시총 {scr_cap:,}억↑ / 상위 {scr_n}종목 · 최근 {scr_days}일{ma_hint}")
                 st.info("'매수 검색'을 누르면 왼쪽 백테스트 실행 없이 매수신호 종목만 조회합니다.")
 
         body(load_price, gs_load, gs_save, u, names, strategies, run_btn,
