@@ -124,7 +124,8 @@ def main() -> None:
         picks = list(zip(sub["Code"], sub["Name"]))
         data = _load_data_headless(loader, picks, start_ts, kma, warmup_days=warmup_days)
 
-        strat = bt2.PRESETS.get(strategy) or next(iter(bt2.PRESETS.values()))
+        import notify_fav_strategies as nf
+        strat = {**bt2.PRESETS, **nf.load_saved()}[strategy]
         cfg = {"start": start_ts, "up": strat, "down": strat, "up_n": strategy}
         trades_df = bt2.run_all(data, cfg, strat, strat)
         board = bt2.build_signal_board(loader, trades_df, cfg, data)
