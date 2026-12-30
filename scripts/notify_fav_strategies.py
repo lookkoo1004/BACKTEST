@@ -1,220 +1,106 @@
+"""config/fav_strategies.json에 고른 전략의 '오늘 매수신호'를 텔레그램으로 전송."""
+import html
 import json
 import os
 import sys
-import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))
 
-import screener
-from screener import (
-    build_universe,
-    filter_above_ma,
-    filter_buy_signals_from_board,
-    filter_buy_signals_from_trades,
-    get_board_start,
-)
+import pandas as pd  # noqa: E402
+
+import backend  # noqa: E402
+import bt2  # noqa: E402
 
 
-def send_telegram_message(text: str) -> bool:
-    token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
-    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
-    if not token or not chat_id:
-        print("[WARN] TELEGRAM_BOT_TOKEN 또는 TELEGRAM_CHAT_ID가 비어 있습니다.")
-        return False
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    ok_all = True
-    chunk_size = 3900
-
-    for i in range(0, len(text), chunk_size):
-        chunk = text[i : i + chunk_size]
-        payload = urllib.parse.urlencode(
-            {
-                "chat_id": chat_id,
-                "text": chunk,
-                "disable_web_page_preview": "true",
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(url, data=payload, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
-                if resp.status != 200:
-                    print(f"[ERROR] Telegram HTTP {resp.status}: {body}")
-                    ok_all = False
-        except urllib.error.URLError as exc:
-            print(f"[ERROR] Telegram 전송 실패: {exc}")
-            ok_all = False
-
-    return ok_all
+def load_saved() -> dict:
+    """사이트에서 저장한 전략(구글 시트 bt2_strategies)."""
+    import gspread
+    key = json.loads(os.environ["GCP_SERVICE_ACCOUNT_JSON"])
+    ws = gspread.service_account_from_dict(key).open_by_key(os.environ["SHEET_ID"].strip()).sheet1
+    cell = ws.find("bt2_strategies", in_column=1)
+    return json.loads(ws.cell(cell.row, 2).value) if cell else {}
 
 
-def load_fav_strategies(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return [item for item in data if item.get("enabled", True)]
+def send(text: str) -> None:
+    url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN'].strip()}/sendMessage"
+    body = urllib.parse.urlencode({"chat_id": os.environ["TELEGRAM_CHAT_ID"].strip(),
+                                   "text": text, "parse_mode": "HTML"}).encode()
+    with urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=30) as resp:
+        print("Telegram", resp.status)
 
 
-def _extract_buy_items(board: dict | None, df) -> list[str]:
-    items: list[str] = []
-    if isinstance(board, dict):
-        raw_items = (board.get("items") or {}).get("매수신호")
-        if isinstance(raw_items, (list, tuple)):
-            items = [str(x).strip() for x in raw_items if str(x).strip()]
-
-    if not items and df is not None and len(df) > 0:
-        if "종목" in df.columns:
-            items = [str(x).strip() for x in df["종목"].tolist() if str(x).strip()]
-        else:
-            items = [str(x).strip() for x in df.iloc[:, 0].tolist() if str(x).strip()]
-    return items
-
-
-def build_buy_only_telegram_messages(
-    results: list[dict],
-    run_date: str | None = None,
-    kma: int = 120,
-    days: int = 365,
-) -> list[str]:
-    day_str = run_date or date.today().isoformat()
-    messages: list[str] = []
-
-    for item in results:
-        strat_label = str(item.get("name") or item.get("strategy") or "").strip()
-        cap = int(item.get("min_cap", 0))
-        top_n = int(item.get("top_n", 0))
-        ma_on = bool(item.get("above_ma200", False))
-        pool_len = item.get("pool_len")
-        buy_items = _extract_buy_items(item.get("board"), item.get("df"))
-
-        pool_txt = f" · {pool_len}종목" if pool_len is not None else ""
-        ma_txt = " · 200MA↑" if ma_on else ""
-
-        header_lines = [
-            "📋 LK STOCK ANALYSIS · BT2",
-            f"{day_str} · {strat_label}",
-            f"시총 {cap:,}억↑ · 상위 {top_n} · KMA {kma} · 최근 {days}일{pool_txt}{ma_txt}",
-            "━━━━━━━━━━━━━━━━━━━━",
-            f"🟢 매수신호 ({len(buy_items)})",
-        ]
-        prefix = "\n".join(header_lines) + "\n"
-        body_lines = [f"· {x}" for x in buy_items] if buy_items else ["· 없음"]
-
-        chunks: list[str] = []
-        cur = prefix
-        for line in body_lines:
-            if len(cur) + len(line) + 1 > 3900:
-                chunks.append(cur.rstrip())
-                cur = prefix + line + "\n"
-            else:
-                cur += line + "\n"
-        chunks.append(cur.rstrip())
-        messages.extend(chunks)
-
-    return messages
-
-
-def _resolve_load_price(bt2_mod) -> object:
-    candidates = [
-        "load_price",
-        "load_ohlcv",
-        "fetch_price",
-        "fetch_ohlcv",
-        "get_price",
-        "get_ohlcv",
-    ]
-    for mod in (bt2_mod, screener):
-        for name in candidates:
-            fn = getattr(mod, name, None)
-            if callable(fn):
-                return fn
-
-    bt2_attrs = [k for k in dir(bt2_mod) if "price" in k.lower() or "load" in k.lower() or "ohlcv" in k.lower()]
-    scr_attrs = [k for k in dir(screener) if "price" in k.lower() or "load" in k.lower() or "ohlcv" in k.lower()]
-    raise AttributeError(
-        f"가격 로딩 함수를 찾지 못했습니다. bt2 후보={bt2_attrs}, screener 후보={scr_attrs}"
-    )
-
-
-def main():
-    cfg_path = ROOT / "config" / "fav_strategies.json"
-    rules = load_fav_strategies(cfg_path)
+def main() -> None:
+    rules = json.loads((ROOT / "config" / "fav_strategies.json").read_text(encoding="utf-8"))
+    rules = [r for r in rules if r.get("enabled", True)]
     if not rules:
-        print("활성화된 관심기법이 없습니다.")
         return
+    strategies = {**bt2.PRESETS, **load_saved()}
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    start = pd.Timestamp(today - timedelta(days=365))
+    a = (start - timedelta(days=365)).strftime("%Y-%m-%d")
+    b = (today + timedelta(days=1)).strftime("%Y-%m-%d")
 
-    import bt2  # noqa: F401
+    kospi = backend.fetch_ohlcv("^KS11", a, b)
+    if kospi.empty:
+        raise RuntimeError("코스피 데이터를 불러오지 못했습니다.")
+    base_day = kospi.index[-1]
+    universe = getattr(bt2.listing, "__wrapped__", bt2.listing)()
+    cache = {}
 
-    strategies = getattr(bt2, "STRATEGIES", {}) or getattr(bt2, "strategies", {})
-    names = getattr(bt2, "NAMES", {}) or getattr(bt2, "names", {})
-    universe_df = getattr(bt2, "UNIVERSE_DF", None) or getattr(screener, "UNIVERSE_DF", None)
-    load_price = _resolve_load_price(bt2)
-    load_data = getattr(bt2, "load", None) or getattr(screener, "load", None)
-    run_all = getattr(bt2, "run_all", None) or getattr(screener, "run_all", None)
-    build_signal_board = getattr(bt2, "build_signal_board", None) or getattr(screener, "build_signal_board", None)
-    kma = int(os.getenv("KOSPI_MA_DAYS", "120"))
+    def price(code):
+        if code not in cache:
+            d = backend.fetch_ohlcv(code, a, b)
+            if d is not None and len(d) > 60:
+                d = d.copy()
+                d["kospi"] = kospi["close"].reindex(d.index, method="ffill")
+            else:
+                d = None
+            cache[code] = d
+        return cache[code]
 
-    days = 365
-    start_dt = get_board_start(days)
-    results = []
-
+    sections = []
     for rule in rules:
-        strat_name = rule["strategy"]
-        if strat_name not in strategies:
-            print(f"[SKIP] 전략 없음: {strat_name}")
+        name = rule["strategy"]
+        strat = strategies.get(name)
+        if strat is None:  # 다른 전략으로 대신 계산하지 않음
+            sections.append(f"⚠️ <b>{html.escape(name)}</b>\n• 저장된 전략을 찾지 못했어요. 이름을 확인하세요.")
             continue
+        pool = universe[universe["cap"] >= rule.get("min_cap", 3000)].head(rule.get("top_n", 300))
+        hits, checked = [], 0
+        for code, stock in zip(pool["Code"], pool["Name"]):
+            d = price(code)
+            if d is None or d.index[-1] != base_day:
+                continue
+            checked += 1
+            if not bt2.signals(d, strat)[0][-1]:
+                continue
+            close, prev = d["close"].iloc[-1], d["close"].iloc[-2]
+            trades = bt2.run(d, [True] * len(d), strat, strat, start)
+            held = bool(trades) and trades[-1]["사유"] == "보유중" and trades[-1]["진입일"] != base_day
+            line = (f"• <b>{html.escape(stock)}</b> {close:,.0f}원 ({(close / prev - 1) * 100:+.1f}%)"
+                    + (" · 보유중" if held else ""))
+            hits.append(line)
+        head = (f"🟢 <b>{html.escape(name)} ({len(hits)})</b>\n"
+                f"<i>시총 {rule.get('min_cap', 3000):,}억↑ · 상위 {rule.get('top_n', 300)} · {checked}종목 검사</i>")
+        sections.append(head + "\n" + ("\n".join(hits) if hits else "• 없음"))
 
-        min_cap = int(rule.get("min_cap", 3000))
-        top_n = int(rule.get("top_n", 300))
-        above_ma200 = bool(rule.get("above_ma200", False))
+    title = f"<b>🎯 관심기법 매수신호</b>\n<code>기준일 {base_day:%Y-%m-%d} 종가</code>"
+    if base_day.date() != today:
+        title += "\n⚠️ 오늘 시세가 아닙니다 (휴장 또는 미반영)"
 
-        pool = build_universe(universe_df, min_cap, top_n, [])
-        cfg = {
-            "start": start_dt,
-            "up": strategies[strat_name],
-            "down": strategies[strat_name],
-            "up_n": strat_name,
-        }
-        data = load_data(load_price, [(c, names[c]) for c in pool if c in names], start_dt, kma)
-        trades = run_all(data, cfg, cfg["up"], cfg["down"])
-        board = build_signal_board(load_price, trades, cfg, data)
-
-        df = filter_buy_signals_from_board(board)
-        if len(df) == 0:
-            df = filter_buy_signals_from_trades(trades, names, strat_name)
-        if above_ma200 and len(df) > 0:
-            df = filter_above_ma(df, data, ma_len=200)
-
-        results.append(
-            {
-                "name": rule.get("name") or strat_name,
-                "strategy": strat_name,
-                "min_cap": min_cap,
-                "top_n": top_n,
-                "above_ma200": above_ma200,
-                "pool_len": len(data),
-                "board": board,
-                "df": df,
-            }
-        )
-
-    msgs = build_buy_only_telegram_messages(results, date.today().isoformat(), kma=kma, days=days)
-    if not msgs:
-        print("전송할 메시지가 없습니다.")
-        return
-
-    for idx, msg in enumerate(msgs, start=1):
-        print(f"--- MSG {idx}/{len(msgs)} ---")
-        print(msg)
-        sent = send_telegram_message(msg)
-        print(f"텔레그램 전송 결과: {sent}")
+    # 줄 단위로 나눠 4000자 제한을 넘지 않게 전송
+    message = title
+    for line in "\n\n".join(sections).split("\n"):
+        if len(message) + len(line) > 3800:
+            send(message)
+            message = title
+        message += ("\n\n" if message == title else "\n") + line
+    send(message)
 
 
 if __name__ == "__main__":
