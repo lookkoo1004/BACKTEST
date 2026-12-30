@@ -339,36 +339,106 @@ def save_mine(save, mine):
 
 
 def editor(strategies, save):
+    def _clamp_int(val, lo, hi, default):
+        try:
+            v = int(val)
+        except (TypeError, ValueError):
+            v = default
+        return max(lo, min(hi, v))
+
+    def _clamp_float(val, lo, hi, default):
+        try:
+            v = float(val)
+        except (TypeError, ValueError):
+            v = default
+        if v != v:  # NaN 방어
+            v = default
+        return max(lo, min(hi, v))
+
     with st.expander("🛠 전략 만들기 · 수정 · 삭제"):
-        base_n = st.selectbox("불러올 전략", list(strategies), key="b2_base")
+        strat_keys = list(strategies)
+        base_n = st.selectbox("불러올 전략", strat_keys, key="b2_base")
         base = strategies[base_n]
-        mine = dict(st.session_state["b2_mine"])
+        mine = dict(st.session_state.get("b2_mine") or {})
         own = base_n in mine
         st.caption("내 전략: 수정·삭제 가능" if own else "기본 전략: 새 이름으로 저장해서 사용")
+
+        ind_keys = list(IND)
         new = {}
         for side, title in (("buy", "매수 조건(모두 만족)"), ("sell", "매도 조건(하나라도)")):
-            old = {x[0]: x for x in base[side]}
+            raw_side = base.get(side) or []
+            old = {x[0]: x for x in raw_side if isinstance(x, (list, tuple)) and len(x) >= 1}
+            default_vals = [k for k in old if k in IND]
             new[side] = []
-            for name in st.multiselect(title, list(IND), list(old), key=f"b2_{side}_{base_n}"):
-                n0, k0 = old[name][1:] if name in old else IND[name][1:]
-                n = st.number_input(f"{name} · 기간", 2, 250, int(n0), key=f"b2n{side}{base_n}{name}")
-                k = st.number_input(f"{name} · 값", -100.0, 300.0, float(k0), key=f"b2k{side}{base_n}{name}")
-                new[side].append([name, n, k])
-        new["tp"] = st.number_input("익절 %(0=없음)", 0.0, 100.0, float(base["tp"]), key=f"b2tp{base_n}")
-        new["sl"] = st.number_input("손절 %(0=없음)", 0.0, 50.0, float(base["sl"]), key=f"b2sl{base_n}")
-        new["hold"] = st.number_input("최대 보유일(0=없음)", 0, 500, int(base["hold"]), key=f"b2h{base_n}")
-        txt = st.text_input("추가매수 하락률(예: 7,14)", ",".join(f"{x:g}" for x in base["adds"]),
-                            key=f"b2a{base_n}")
+
+            for name in st.multiselect(title, ind_keys, default_vals, key=f"b2_{side}_{base_n}"):
+                src = old.get(name) if name in old else IND.get(name, [name, 20, 0.0])
+                n0 = src[1] if len(src) > 1 else 20
+                k0 = src[2] if len(src) > 2 else 0.0
+
+                # 기간이 없는 패턴형 지표(예: 상승장악형)는 0 허용 또는 2로 보정
+                if name in ("상승장악형",):
+                    n = 0
+                else:
+                    n = st.number_input(
+                        f"{name} · 기간",
+                        min_value=2,
+                        max_value=250,
+                        value=_clamp_int(n0, 2, 250, 20),
+                        key=f"b2n{side}{base_n}{name}",
+                    )
+
+                k = st.number_input(
+                    f"{name} · 값",
+                    min_value=-100.0,
+                    max_value=300.0,
+                    value=_clamp_float(k0, -100.0, 300.0, 0.0),
+                    key=f"b2k{side}{base_n}{name}",
+                )
+                new[side].append([name, int(n), float(k)])
+
+        new["tp"] = st.number_input(
+            "익절 %(0=없음)",
+            min_value=0.0,
+            max_value=100.0,
+            value=_clamp_float(base.get("tp"), 0.0, 100.0, 0.0),
+            key=f"b2tp{base_n}",
+        )
+        new["sl"] = st.number_input(
+            "손절 %(0=없음)",
+            min_value=0.0,
+            max_value=50.0,
+            value=_clamp_float(base.get("sl"), 0.0, 50.0, 0.0),
+            key=f"b2sl{base_n}",
+        )
+        new["hold"] = st.number_input(
+            "최대 보유일(0=없음)",
+            min_value=0,
+            max_value=500,
+            value=_clamp_int(base.get("hold"), 0, 500, 0),
+            key=f"b2h{base_n}",
+        )
+
+        adds_src = base.get("adds") or []
+        txt = st.text_input(
+            "추가매수 하락률(예: 7,14)",
+            ",".join(f"{float(x):g}" for x in adds_src),
+            key=f"b2a{base_n}",
+        )
         name = st.text_input("전략 이름", base_n if own else "", key=f"b2_name{base_n}").strip()
+
         c1, c2, c3 = st.columns(3)
         add = c1.button("저장", key="b2_save", use_container_width=True)
         edit = c2.button("수정", key="b2_edit", disabled=not own, use_container_width=True)
         sure = st.checkbox("삭제 확인", key=f"b2_sure_{base_n}", disabled=not own)
         drop = c3.button("삭제", key="b2_delbtn", disabled=not (own and sure), use_container_width=True)
+
         if drop:
-            del mine[base_n]
+            mine.pop(base_n, None)
+            st.session_state["b2_mine"] = mine
             save_mine(save, mine)
             st.rerun()
+
         if add or edit:
             try:
                 new["adds"] = [float(x) for x in txt.split(",") if x.strip()]
@@ -382,8 +452,9 @@ def editor(strategies, save):
                 st.warning("같은 이름이 있습니다. 덮어쓰려면 그 전략을 불러와 '수정'을 누르세요.")
                 return
             if edit and name != base_n:
-                del mine[base_n]
+                mine.pop(base_n, None)
             mine[name] = new
+            st.session_state["b2_mine"] = mine
             save_mine(save, mine)
             st.rerun()
 
