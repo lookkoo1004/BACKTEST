@@ -17,6 +17,10 @@ jobs:
       - env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          KOSPI_MA_DAYS: "120"
+          BT2_STRATEGY: "KC(20,2)+RSI(2,10) 2"
+          BT2_CAP: "3000"
+          BT2_LIMIT: "300"
+          BT2_START: "2020-01-01"
+          BT2_KMA: "120"
           SKIP_NON_TRADING_DAY: "1"
-        run: PYTHONPATH=. python scripts/notify_fav_strategies.py
+        run: PYTHONPATH=. python scripts/send_bt2_telegram.py
