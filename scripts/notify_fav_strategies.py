@@ -13,7 +13,6 @@ from screener import (
     filter_above_ma,
     filter_buy_signals_from_board,
     filter_buy_signals_from_trades,
-    format_watchlist_report,
     get_board_start,
     send_telegram_message,
 )
@@ -24,6 +23,65 @@ def load_fav_strategies(path: Path) -> list[dict]:
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     return [item for item in data if item.get("enabled", True)]
+
+
+def _extract_buy_items(board: dict | None, df) -> list[str]:
+    items: list[str] = []
+    if isinstance(board, dict):
+        raw_items = (board.get("items") or {}).get("매수신호")
+        if isinstance(raw_items, (list, tuple)):
+            items = [str(x).strip() for x in raw_items if str(x).strip()]
+
+    if not items and df is not None and len(df) > 0:
+        if "종목" in df.columns:
+            items = [str(x).strip() for x in df["종목"].tolist() if str(x).strip()]
+        else:
+            items = [str(x).strip() for x in df.iloc[:, 0].tolist() if str(x).strip()]
+    return items
+
+
+def build_buy_only_telegram_messages(
+    results: list[dict],
+    run_date: str | None = None,
+    kma: int = 120,
+    days: int = 365,
+) -> list[str]:
+    day_str = run_date or date.today().isoformat()
+    messages: list[str] = []
+
+    for item in results:
+        strat_label = str(item.get("name") or item.get("strategy") or "").strip()
+        cap = int(item.get("min_cap", 0))
+        top_n = int(item.get("top_n", 0))
+        ma_on = bool(item.get("above_ma200", False))
+        pool_len = item.get("pool_len")
+        buy_items = _extract_buy_items(item.get("board"), item.get("df"))
+
+        pool_txt = f" · {pool_len}종목" if pool_len is not None else ""
+        ma_txt = " · 200MA↑" if ma_on else ""
+
+        header_lines = [
+            "📋 LK STOCK ANALYSIS · BT2",
+            f"{day_str} · {strat_label}",
+            f"시총 {cap:,}억↑ · 상위 {top_n} · KMA {kma} · 최근 {days}일{pool_txt}{ma_txt}",
+            "━━━━━━━━━━━━━━━━━━━━",
+            f"🟢 매수신호 ({len(buy_items)})",
+        ]
+        prefix = "\n".join(header_lines) + "\n"
+        body_lines = [f"· {x}" for x in buy_items] if buy_items else ["· 없음"]
+
+        chunks: list[str] = []
+        cur = prefix
+        for line in body_lines:
+            if len(cur) + len(line) + 1 > 3900:
+                chunks.append(cur.rstrip())
+                cur = prefix + line + "\n"
+            else:
+                cur += line + "\n"
+        chunks.append(cur.rstrip())
+        messages.extend(chunks)
+
+    return messages
 
 
 def main():
@@ -46,7 +104,8 @@ def main():
     build_signal_board = getattr(bt2, "build_signal_board")
     kma = int(os.getenv("KOSPI_MA_DAYS", "120"))
 
-    start_dt = get_board_start(365)
+    days = 365
+    start_dt = get_board_start(days)
     results = []
 
     for rule in rules:
@@ -78,18 +137,27 @@ def main():
 
         results.append(
             {
-                "strategy": rule.get("name") or strat_name,
+                "name": rule.get("name") or strat_name,
+                "strategy": strat_name,
                 "min_cap": min_cap,
                 "top_n": top_n,
                 "above_ma200": above_ma200,
+                "pool_len": len(data),
+                "board": board,
                 "df": df,
             }
         )
 
-    msg = format_watchlist_report(results, date.today().isoformat())
-    print(msg)
-    sent = send_telegram_message(msg)
-    print(f"텔레그램 전송 결과: {sent}")
+    msgs = build_buy_only_telegram_messages(results, date.today().isoformat(), kma=kma, days=days)
+    if not msgs:
+        print("전송할 메시지가 없습니다.")
+        return
+
+    for idx, msg in enumerate(msgs, start=1):
+        print(f"--- MSG {idx}/{len(msgs)} ---")
+        print(msg)
+        sent = send_telegram_message(msg)
+        print(f"텔레그램 전송 결과: {sent}")
 
 
 if __name__ == "__main__":
