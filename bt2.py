@@ -221,7 +221,9 @@ def run(d, bull, up, down, start, fee=0.2):
             px, why = min(o[i], stop), "손절"
         elif s["hold"] and i - pos["i"] >= s["hold"]:
             px, why = c[i], "만기"
-        elif sg[pos["m"]][1][i]:
+
+        elif sg[pos["m"]][1][i] or (
+                any(x[0] == "진입봉 고가 돌파" for x in s["sell"]) and c[i] > h[pos["i"]]):
             px, why = c[i], "지표매도"
         elif s["tp"] and h[i] >= target:
             px, why = target, "익절"
