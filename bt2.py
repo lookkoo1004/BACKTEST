@@ -130,6 +130,9 @@ def bullish_engulfing(d, n, k):
     sig = above_ma & prev_bear & cur_bull & engulfs_body
     return sig.fillna(False), ma
 
+@ind("진입봉 고가 돌파", 2)
+def entry_high(d, n, k):
+    return pd.Series(False, index=d.index), None  # 진입가에 따라 달라서 run()에서 판단
 
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
     return dict(buy=[list(x) for x in buy], sell=[list(x) for x in sell],
