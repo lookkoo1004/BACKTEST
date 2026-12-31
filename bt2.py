@@ -141,6 +141,20 @@ def entry_low(d, n, k):
     return pd.Series(False, index=d.index), None  # run()에서 판단
 
 
+@ind("적삼병 바닥", 60, 8.0)
+def three_soldiers(d, n, k):
+    """최근 n봉 최저가가 k봉 안 + 양봉 3개 연속 + 종가가 차례로 상승."""
+    bottom = d.low.rolling(int(k)).min() <= d.low.rolling(n).min()
+    bull, up = d.close > d.open, d.close > d.close.shift(1)
+    three = bull & bull.shift(1, fill_value=False) & bull.shift(2, fill_value=False) & up & up.shift(1, fill_value=False)
+    return bottom & three, None
+
+
+@ind("바닥 저가 이탈", 8)
+def bottom_break(d, n, k):
+    return pd.Series(False, index=d.index), None  # 진입 시점의 바닥은 run()에서 판단
+
+
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
     return dict(buy=[list(x) for x in buy], sell=[list(x) for x in sell],
                 tp=tp, sl=sl, hold=hold, adds=list(adds))
@@ -155,6 +169,8 @@ PRESETS = {
     "추세추종(미너비니식)": S([("정배열(단기 n, 장기 k)", 50, 150), ("신고가 돌파", 60, 0),
                         ("상대강도 우위(코스피 대비 k%p)", 120, 0)], [("이평선 이탈", 50, 0)]),
     "신고가+거래량(오닐식)": S([("신고가 돌파", 120, 0), ("거래량 급증(k배)", 50, 1.5)], tp=20, hold=60),
+    "적삼병 바닥매매": S([("적삼병 바닥", 60, 8)], [("진입봉 고가 돌파", 2, 0), ("바닥 저가 이탈", 8, 0)],
+                   sl=0, hold=20),
 }
 
 
@@ -234,6 +250,10 @@ def run(d, bull, up, down, start, fee=0.2):
             px, why = c[i], "지표매도"
         elif s["tp"] and h[i] >= target:
             px, why = target, "익절"
+        # 바닥 = 진입봉까지 n봉의 최저 저가. 종가가 그 아래면 손절
+        for name, n, _ in s["sell"]:
+            if name == "바닥 저가 이탈" and why != "손절" and c[i] < l[max(0, pos["i"] - int(n) + 1):pos["i"] + 1].min():
+                px, why = c[i], "바닥손절"
         if why:
             out.append(row(i, px, why))
             pos = None
@@ -331,8 +351,33 @@ def report(d, t, cfg, name, code, key="res"):
             x["청산일"] = x["청산일"].dt.strftime("%Y-%m-%d").mask(x["사유"] == "보유중", "보유중")
             x["진입일"] = x["진입일"].dt.strftime("%Y-%m-%d")
             x = x[["진입일", "청산일", "차수", "평균가", "청산가", "수익률(%)", "손익(만원)",
-                   "사유", "보유일", "최고(%)", "최저(%)"]].round(1)
-            show(x.iloc[::-1])
+                   "사유", "보유일", "최고(%)", "최저(%)"]].round(2)
+            x.insert(2, "결과", np.where(x["청산일"] == "보유중",
+                                        np.where(x["수익률(%)"] > 0, "▲ 평가익", "▼ 평가손"),
+                                        np.where(x["수익률(%)"] > 0, "▲ 수익", "▼ 손실")))
+            win = x["수익률(%)"] > 0
+            done_x = x[x["청산일"] != "보유중"]
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("수익 거래", f"{(done_x['수익률(%)'] > 0).sum()}회")
+            m2.metric("손실 거래", f"{(done_x['수익률(%)'] <= 0).sum()}회")
+            m3.metric("최대 수익", f"{done_x['수익률(%)'].max():+.1f}%" if len(done_x) else "-")
+            m4.metric("최대 손실", f"{done_x['수익률(%)'].min():+.1f}%" if len(done_x) else "-")
+            fig = go.Figure(go.Bar(x=x["진입일"], y=x["수익률(%)"],
+                                   marker_color=np.where(win, "#ef4444", "#3b82f6")))
+            fig.update_layout(template="plotly_dark", height=220, margin=dict(l=8, r=8, t=8, b=8),
+                              xaxis_type="category", yaxis_ticksuffix="%")
+            st.plotly_chart(fig, use_container_width=True, key=f"b2_bar_{key}_{code}")
+
+            def paint(row):
+                rgb = "239,68,68" if row["수익률(%)"] > 0 else "59,130,246"
+                return [f"background-color: rgba({rgb},0.55); color:#fff; font-weight:700"
+                        if col in ("결과", "수익률(%)", "손익(만원)") else f"background-color: rgba({rgb},0.10)"
+                        for col in row.index]
+
+            styled = x.iloc[::-1].style.apply(paint, axis=1).format(
+                {"평균가": "{:,.0f}", "청산가": "{:,.0f}", "수익률(%)": "{:+.2f}%", "손익(만원)": "{:+,.1f}",
+                 "최고(%)": "{:+.1f}", "최저(%)": "{:+.1f}"}, na_rep="-")
+            show(styled)
             st.download_button("CSV 다운로드", x.to_csv(index=False).encode("utf-8-sig"),
                                f"{code}_trades.csv", "text/csv", key=f"b2_csv_{key}_{code}")
 
