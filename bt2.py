@@ -130,13 +130,16 @@ def bullish_engulfing(d, n, k):
     sig = above_ma & prev_bear & cur_bull & engulfs_body
     return sig.fillna(False), ma
 
+
 @ind("진입봉 고가 돌파", 2)
 def entry_high(d, n, k):
-    return pd.Series(False, index=d.index), None  # 진입가에 따라 달라서 run()에서 판단
+    return pd.Series(False, index=d.index), None  # run()에서 판단
+
 
 @ind("진입봉 저가 이탈", 2)
 def entry_low(d, n, k):
     return pd.Series(False, index=d.index), None  # run()에서 판단
+
 
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
     return dict(buy=[list(x) for x in buy], sell=[list(x) for x in sell],
@@ -225,7 +228,6 @@ def run(d, bull, up, down, start, fee=0.2):
             px, why = min(o[i], stop), "손절"
         elif s["hold"] and i - pos["i"] >= s["hold"]:
             px, why = c[i], "만기"
-
         elif sg[pos["m"]][1][i] or (
                 any(x[0] == "진입봉 고가 돌파" for x in s["sell"]) and c[i] > h[pos["i"]]) or (
                 any(x[0] == "진입봉 저가 이탈" for x in s["sell"]) and c[i] < l[pos["i"]]):
@@ -358,12 +360,21 @@ def summary(s, title):
     return html + f'<div class="lk-footnote">공통 청산/비용: {exit_txt} · 비용 0.20%</div>'
 
 
+def merged(mine):
+    out = {k: v for k, v in {**PRESETS, **mine}.items() if v}
+    return out or dict(PRESETS)
+
+
 def save_mine(save, mine):
     save("bt2_strategies", mine)
     st.session_state["b2_mine"] = mine
-    for k in ("b2_up", "b2_dn", "b2_base", "b2_del"):
-        if k in st.session_state and st.session_state[k] not in list(PRESETS) + list(mine) + \
-                ["강세장과 동일", "매수 안 함"]:
+    valid = list(merged(mine)) + ["강세장과 동일", "매수 안 함"]
+    for k in ("b2_up", "b2_dn", "b2_base", "b2_board_strat", "b2_scr_strat", "b2_chart"):
+        if k in st.session_state and st.session_state[k] not in valid:
+            del st.session_state[k]
+    # 편집칸이 저장된 값을 다시 읽도록 초기화
+    for k in list(st.session_state):
+        if str(k).startswith(("b2n", "b2k", "b2tp", "b2sl", "b2h", "b2a", "b2_buy_", "b2_sell_", "b2_name", "b2_sure_")):
             del st.session_state[k]
 
 
@@ -389,8 +400,7 @@ def editor(strategies, save):
         base_n = st.selectbox("불러올 전략", strat_keys, key="b2_base")
         base = strategies[base_n]
         mine = dict(st.session_state.get("b2_mine") or {})
-        own = base_n in mine
-        st.caption("내 전략: 수정·삭제 가능" if own else "기본 전략: 새 이름으로 저장해서 사용")
+        st.caption("저장 = 새 전략 추가 · 수정 = 덮어쓰기")
 
         ind_keys = list(IND)
         new = {}
@@ -453,16 +463,28 @@ def editor(strategies, save):
             ",".join(f"{float(x):g}" for x in adds_src),
             key=f"b2a{base_n}",
         )
-        name = st.text_input("전략 이름", base_n if own else "", key=f"b2_name{base_n}").strip()
+        name = st.text_input("전략 이름", base_n, key=f"b2_name{base_n}").strip()
 
         c1, c2, c3 = st.columns(3)
         add = c1.button("저장", key="b2_save", use_container_width=True)
-        edit = c2.button("수정", key="b2_edit", disabled=not own, use_container_width=True)
-        sure = st.checkbox("삭제 확인", key=f"b2_sure_{base_n}", disabled=not own)
-        drop = c3.button("삭제", key="b2_delbtn", disabled=not (own and sure), use_container_width=True)
+        edit = c2.button("수정", key="b2_edit", use_container_width=True)
+        sure = st.checkbox("삭제 확인", key=f"b2_sure_{base_n}")
+        drop = c3.button("삭제", key="b2_delbtn", disabled=not (sure and len(strategies) > 1), use_container_width=True)
+
+        def remove(n):
+            if n in PRESETS:
+                mine[n] = None
+            else:
+                mine.pop(n, None)
+
+        if any(n in mine for n in PRESETS) and st.button("기본 전략 처음 상태로", key="b2_restore"):
+            for n in PRESETS:
+                mine.pop(n, None)
+            save_mine(save, mine)
+            st.rerun()
 
         if drop:
-            mine.pop(base_n, None)
+            remove(base_n)
             st.session_state["b2_mine"] = mine
             save_mine(save, mine)
             st.rerun()
@@ -473,14 +495,14 @@ def editor(strategies, save):
             except ValueError:
                 st.warning("추가매수는 숫자로 입력하세요.")
                 return
-            if not name or name in PRESETS or not new["buy"]:
-                st.warning("기본 전략과 다른 이름, 매수 조건이 필요합니다.")
+            if not name or not new["buy"]:
+                st.warning("이름과 매수 조건이 필요합니다.")
                 return
-            if name in mine and not (edit and name == base_n):
+            if name in strategies and not (edit and name == base_n):
                 st.warning("같은 이름이 있습니다. 덮어쓰려면 그 전략을 불러와 '수정'을 누르세요.")
                 return
             if edit and name != base_n:
-                mine.pop(base_n, None)
+                remove(base_n)
             mine[name] = new
             st.session_state["b2_mine"] = mine
             save_mine(save, mine)
@@ -577,7 +599,7 @@ def render(load_price, gs_load, gs_save):
     st.markdown(CSS, unsafe_allow_html=True)
     if "b2_mine" not in st.session_state:
         st.session_state["b2_mine"] = gs_load("bt2_strategies") or {}
-    strategies = {**PRESETS, **st.session_state["b2_mine"]}
+    strategies = merged(st.session_state["b2_mine"])
     try:
         u = listing()
     except Exception as e:
@@ -647,24 +669,12 @@ def render(load_price, gs_load, gs_save):
             scr_n = s3.selectbox("상위 N종목", [30, 50, 100, 200, 300], index=1, key="b2_scr_n")
             scr_btn = s4.button("매수 검색", use_container_width=True, key="b2_scr_btn")
 
-            scr_above_ma200 = st.checkbox(
-                "종목 200일선 위만",
-                value=(scr_strat_n == "상승장악형"),
-                key="b2_scr_ma200",
-            )
+            scr_above_ma200 = st.checkbox("종목 200일선 위만", value=(scr_strat_n == "상승장악형"), key="b2_scr_ma200")
 
             scr_days = 365
             scr_start = get_board_start(scr_days)
             watch_codes = [c for c in (st.session_state.get("b2_watch") or gs_load("bt2_watch") or []) if c in names]
-            scr_key = (
-                scr_strat_n,
-                scr_cap,
-                scr_n,
-                scr_days,
-                scr_above_ma200,
-                tuple(watch_codes),
-                date.today().isoformat(),
-            )
+            scr_key = (scr_strat_n, scr_cap, scr_n, scr_days, scr_above_ma200, tuple(watch_codes), date.today().isoformat())
             scr_cache = st.session_state.get("b2_scr_cache")
 
             if scr_btn or (scr_cache and scr_cache[0] == scr_key):
@@ -684,10 +694,9 @@ def render(load_price, gs_load, gs_save):
                         buy_df = filter_buy_signals_from_trades(t_s, names, scr_strat_n)
                     if scr_above_ma200 and len(buy_df) > 0:
                         buy_df = filter_above_ma(buy_df, data_s, ma_len=200)
-                    pool_len = len(data_s)
-                    st.session_state["b2_scr_cache"] = (scr_key, pool_len, buy_df)
+                    st.session_state["b2_scr_cache"] = (scr_key, len(data_s), buy_df)
                 else:
-                    _, pool_len, buy_df = scr_cache
+                    _, _, buy_df = scr_cache
 
                 pool_len = st.session_state["b2_scr_cache"][1]
                 ma_label = " · 200일선↑" if scr_above_ma200 else ""
@@ -705,8 +714,7 @@ def render(load_price, gs_load, gs_save):
                 else:
                     st.info("선택한 조건에서 오늘 기준 매수신호 종목이 없습니다.")
             else:
-                ma_hint = " · 200일선↑" if scr_above_ma200 else ""
-                st.caption(f"선택 기준: {scr_strat_n} / 시총 {scr_cap:,}억↑ / 상위 {scr_n}종목 · 최근 {scr_days}일{ma_hint}")
+                st.caption(f"선택 기준: {scr_strat_n} / 시총 {scr_cap:,}억↑ / 상위 {scr_n}종목 · 최근 {scr_days}일")
                 st.info("'매수 검색'을 누르면 왼쪽 백테스트 실행 없이 매수신호 종목만 조회합니다.")
 
         body(load_price, gs_load, gs_save, u, names, strategies, run_btn,
