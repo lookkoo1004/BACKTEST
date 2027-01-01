@@ -22,7 +22,7 @@ jobs:
 
       - name: 기존 신호 현황
         env:
-          BT2_STRATEGY: "KC(20,2)+RSI(2,10) 2"
+          BT2_STRATEGY: "KC(20,2)+RSI(2,10)_[S]05%_[W]87%"
           BT2_CAP: "3000"
           BT2_LIMIT: "300"
           BT2_KMA: "120"
