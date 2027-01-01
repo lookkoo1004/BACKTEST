@@ -125,7 +125,10 @@ def main() -> None:
         data = _load_data_headless(loader, picks, start_ts, kma, warmup_days=warmup_days)
 
         import notify_fav_strategies as nf
-        strat = {**bt2.PRESETS, **nf.load_saved()}[strategy]
+        names = {**bt2.PRESETS, **nf.load_saved()}
+        if not names.get(strategy):
+            raise SystemExit("저장된 전략: " + " | ".join(k for k, v in names.items() if v))
+        strat = names[strategy]
         cfg = {"start": start_ts, "up": strat, "down": strat, "up_n": strategy}
         trades_df = bt2.run_all(data, cfg, strat, strat)
         board = bt2.build_signal_board(loader, trades_df, cfg, data)
