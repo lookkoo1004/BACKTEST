@@ -155,6 +155,25 @@ def bottom_break(d, n, k):
     return pd.Series(False, index=d.index), None  # 진입 시점의 바닥은 run()에서 판단
 
 
+def _disparity(x, n):
+    return x / x.rolling(n).mean() * 100  # 이격도 = 종가 ÷ n일 이평 × 100
+
+
+@ind("이격도 이하", 25, 80.0)
+def disp_low(d, n, k):
+    return _disparity(d.close, n) < k, None
+
+
+@ind("이격도 이상", 25, 90.0)
+def disp_high(d, n, k):
+    return _disparity(d.close, n) > k, None
+
+
+@ind("지수 이격도 이하", 25, 95.0)
+def index_disp_low(d, n, k):
+    return _disparity(d.kospi, n) <= k, None
+
+
 def S(buy, sell=(), tp=0.0, sl=8.0, hold=0, adds=()):
     return dict(buy=[list(x) for x in buy], sell=[list(x) for x in sell],
                 tp=tp, sl=sl, hold=hold, adds=list(adds))
@@ -171,6 +190,8 @@ PRESETS = {
     "신고가+거래량(오닐식)": S([("신고가 돌파", 120, 0), ("거래량 급증(k배)", 50, 1.5)], tp=20, hold=60),
     "적삼병 바닥매매": S([("적삼병 바닥", 60, 8)], [("진입봉 고가 돌파", 2, 0), ("바닥 저가 이탈", 8, 0)],
                    sl=0, hold=20),
+    "BNF 이격도 역추세": S([("이격도 이하", 25, 80), ("지수 이격도 이하", 25, 95)], [("이격도 이상", 25, 90)],
+                     sl=15, hold=10),
 }
 
 
