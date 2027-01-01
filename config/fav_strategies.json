@@ -2,4 +2,6 @@
   {"strategy": "상승장악형", "min_cap": 3000, "top_n": 300, "enabled": true},
   {"strategy": "KC(20,2)+RSI(2,10)_[S]05%_[W}87%", "min_cap": 3000, "top_n": 300, "enabled": true},
   {"strategy": "적삼병 바닥매매", "min_cap": 3000, "top_n": 300, "enabled": true}
+  {"strategy": "ENVELOPE (20,25)_[S]15%_[W]93%", "min_cap": 3000, "top_n": 300, "enabled": true}
+  {"strategy": "ENVELOPE (20,30)_[S]25%_[W]95%", "min_cap": 3000, "top_n": 300, "enabled": true}  
 ]
