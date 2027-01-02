@@ -366,8 +366,42 @@ def report(d, t, cfg, name, code, key="res"):
         done = x[x["사유"] != "보유중"]
         with c:
             if len(done):
-                st.line_chart(done.set_index("청산일")["손익(만원)"].cumsum(), height=240)
-                show(pd.DataFrame([dict(연도=y, **stats(g)) for y, g in done.groupby(done["진입일"].dt.year)]))
+                cum = done.sort_values("청산일").set_index("청산일")["손익(만원)"].cumsum()
+                drop = (cum - cum.cummax().clip(lower=0)).min()
+                years = pd.DataFrame([dict(연도=str(y), **stats(g)) for y, g in done.groupby(done["진입일"].dt.year)])
+                best, worst = years.loc[years["총손익(만원)"].idxmax()], years.loc[years["총손익(만원)"].idxmin()]
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric("누적 손익", f"{cum.iloc[-1]:+,.0f}만원")
+                m2.metric("가장 크게 줄었던 폭", f"{drop:,.0f}만원")
+                m3.metric("최고의 해", f"{best['연도']}년", f"{best['총손익(만원)']:+,}만원", delta_color="off")
+                m4.metric("가장 낮은 해", f"{worst['연도']}년", f"{worst['총손익(만원)']:+,}만원", delta_color="off")
+
+                st.markdown("**누적 손익(만원)**")
+                fig = go.Figure(go.Scatter(x=cum.index, y=cum, mode="lines+markers", fill="tozeroy",
+                                           line=dict(color="#fbbf24", width=2), fillcolor="rgba(251,191,36,0.15)",
+                                           marker=dict(size=7, color=np.where(
+                                               done.sort_values("청산일")["손익(만원)"] > 0, "#ef4444", "#3b82f6"))))
+                fig.update_layout(template="plotly_dark", height=260, margin=dict(l=8, r=8, t=8, b=8))
+                st.plotly_chart(fig, use_container_width=True, key=f"b2_cum_{key}_{code}")
+
+                st.markdown("**연도별 손익(만원)**")
+                total = years["총손익(만원)"]
+                fig = go.Figure(go.Bar(x=years["연도"], y=total, text=[f"{v:+,}" for v in total],
+                                       textposition="outside", cliponaxis=False,
+                                       marker_color=np.where(total > 0, "#ef4444", "#3b82f6")))
+                fig.update_layout(template="plotly_dark", height=280, margin=dict(l=8, r=8, t=28, b=8),
+                                  xaxis_type="category")
+                st.plotly_chart(fig, use_container_width=True, key=f"b2_year_{key}_{code}")
+
+                def paint_year(row):
+                    rgb = "239,68,68" if row["총손익(만원)"] > 0 else "59,130,246"
+                    return [f"background-color: rgba({rgb},0.55); color:#fff; font-weight:700"
+                            if col == "총손익(만원)" else f"background-color: rgba({rgb},0.10)" for col in row.index]
+
+                show(years.style.apply(paint_year, axis=1).format(
+                    {"승률(%)": "{:.1f}", "평균(%)": "{:+.2f}", "손익비율": "{:.2f}", "총손익(만원)": "{:+,.0f}"}))
+            else:
+                st.info("청산된 거래가 없습니다.")
         with b:
             x["청산일"] = x["청산일"].dt.strftime("%Y-%m-%d").mask(x["사유"] == "보유중", "보유중")
             x["진입일"] = x["진입일"].dt.strftime("%Y-%m-%d")
